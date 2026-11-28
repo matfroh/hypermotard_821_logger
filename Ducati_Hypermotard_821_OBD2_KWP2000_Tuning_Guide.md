@@ -51,7 +51,7 @@ All commands below use **KWP2000 Service `0x21` (`ReadDataByLocalIdentifier`)** 
 | Command | ECU ID | Parameter | Unit | Scaling Formula | Verified Empirical Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **`022130`** | `ECU_30` | **Engine RPM** | `rpm` | `A*256 + B` | `0` off; `~1,350–1,650` idle; `1:1` direct integer |
-| **`02217A`** | `ECU_7A` | **Vehicle Speed** | `km/h` | `A*256 + B` | `0` stationary; tracks true road speed (`1:1` integer) |
+| **`022179`** | `ECU_79` | **Vehicle Speed** | `km/h` | `1.0 (0 offset)` | `0` stationary; tracks true road speed (`1:1` integer) |
 | **`02213B`** | `ECU_3B` | **Twistgrip Position (APS)** | `%` | `(A*256 + B) / 10` | Handlebar grip demand (`0.0%` closed to `100.0%` WOT) |
 | **`02213C`** | `ECU_3C` | **Throttle Body 1 (TPS1)** | `%` | `(A*256 + B) / 10` | `16.6%` key-on resting; `~12.4%` warm idle; RbW-capped |
 | **`02213E`** | `ECU_3E` | **Throttle Body 2 (TPS2)** | `%` | `(A*256 + B) / 10` | `16.7%` key-on resting; tracks `TPS1` across rev range |
