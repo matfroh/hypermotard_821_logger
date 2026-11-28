@@ -1,5 +1,6 @@
 import csv
 import os
+import re
 import threading
 import time
 from datetime import datetime
@@ -15,7 +16,7 @@ SPP_UUID = "00001101-0000-1000-8000-00805F9B34FB"
 class DucatiFastLoggerApp(App):
     def build(self):
         self.status_label = Label(
-            text="Starting High-Speed 10 Hz Logger...\nEnsure key & kill-switch are ON.",
+            text="Starting Fast Logger (7E0)...\nEnsure key & kill-switch are ON.",
             font_size="16sp",
             halign="center",
         )
@@ -38,9 +39,11 @@ class DucatiFastLoggerApp(App):
     def update_ui(self, msg):
         Clock.schedule_once(lambda dt: setattr(self.status_label, "text", msg))
 
-    def send_cmd(self, in_s, out_s, cmd, timeout=0.25):
+    def send_cmd(self, in_s, out_s, cmd, wait=0.025, timeout=0.4):
         out_s.write((cmd + "\r").encode("ascii"))
         out_s.flush()
+        time.sleep(wait)
+
         buf = bytearray()
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
@@ -54,24 +57,18 @@ class DucatiFastLoggerApp(App):
                 if b">" in buf:
                     break
             else:
-                time.sleep(0.002)
-        text = buf.decode("ascii", errors="ignore")
-        lines = [
-            l.strip().replace(" ", "")
-            for l in text.splitlines()
-            if l.strip() and l.strip() != ">" and cmd not in l
-        ]
-        return lines[-1] if lines else ""
+                time.sleep(0.003)
 
-    def parse_u16(self, resp, pid_hex):
-        prefix = "61" + pid_hex
-        idx = resp.find(prefix)
-        if idx != -1 and len(resp) >= idx + len(prefix) + 4:
+        return buf.decode("ascii", errors="ignore").replace(" ", "").replace("\r", "\n")
+
+    def extract_all_pids(self, raw_blob, store):
+        # Finds every '61 <2-hex-PID> <4-hex-VALUE>' anywhere in the stream
+        # Eliminates off-by-one shift issues completely!
+        for pid_hex, val_hex in re.findall(r"61([0-9A-Fa-f]{2})([0-9A-Fa-f]{4})", raw_blob):
             try:
-                return int(resp[idx + len(prefix) : idx + len(prefix) + 4], 16)
+                store[pid_hex.upper()] = int(val_hex, 16)
             except ValueError:
-                return None
-        return None
+                pass
 
     def log_loop(self):
         sock = None
@@ -97,34 +94,30 @@ class DucatiFastLoggerApp(App):
             in_s = sock.getInputStream()
             out_s = sock.getOutputStream()
 
-            self.update_ui("Connected! Configuring 10 Hz Fast-Reply Mode...")
-            init_cmds = [
-                ("ATZ", 0.5),
-                ("ATE0", 0.08),
-                ("ATL0", 0.08),
-                ("ATS0", 0.08),
-                ("ATH0", 0.08),
-                ("ATSP6", 0.08),
-                ("ATCAF0", 0.08),
-                ("ATSH7E0", 0.08),
-                ("ATCRA7E8", 0.08),
-                ("021001", 0.15),
-            ]
-            for cmd, d in init_cmds:
-                self.send_cmd(in_s, out_s, cmd, timeout=0.8)
-                time.sleep(d)
+            self.update_ui("Connected! Initializing Marelli 7SM (7E0)...")
+            for cmd, d in [
+                ("ATZ", 0.6),
+                ("ATE0", 0.1),
+                ("ATL0", 0.1),
+                ("ATS0", 0.1),
+                ("ATH0", 0.1),
+                ("ATSP6", 0.1),
+                ("ATCAF0", 0.1),
+                ("ATSH7E0", 0.1),
+                ("ATCRA7E8", 0.1),
+                ("021001", 0.2),
+            ]:
+                self.send_cmd(in_s, out_s, cmd, wait=d, timeout=1.0)
 
+            # Flush any trailing init bytes cleanly
+            time.sleep(0.1)
+            while in_s.available() > 0:
+                in_s.read()
+
+            # Save CSV in the exact same folder as this Python script
             ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-            try:
-                Environment = autoclass("android.os.Environment")
-                out_dir = Environment.getExternalStoragePublicDirectory(
-                    Environment.DIRECTORY_DOWNLOADS
-                ).getAbsolutePath()
-                os.makedirs(out_dir, exist_ok=True)
-            except Exception:
-                out_dir = "/sdcard/Download" if os.path.exists("/sdcard/Download") else "."
-
-            csv_path = os.path.join(out_dir, f"hypermotard_fastlog_{ts}.csv")
+            script_dir = os.path.dirname(os.path.abspath(__file__))
+            csv_path = os.path.join(script_dir, f"hypermotard_fastlog_{ts}.csv")
 
             headers = [
                 "Time_s",
@@ -147,50 +140,41 @@ class DucatiFastLoggerApp(App):
                 w.writerow(headers)
 
                 while self.running:
-                    # Keep KWP2000 session alive every 30 cycles (~3 seconds)
-                    if cycle > 0 and cycle % 30 == 0:
-                        self.send_cmd(in_s, out_s, "021001")
+                    if cycle % 15 == 0:
+                        self.send_cmd(in_s, out_s, "021001", wait=0.03)
 
-                    # Poll 7 core channels with trailing '1' for immediate ELM327 reply
-                    r_rpm = self.parse_u16(self.send_cmd(in_s, out_s, "0221301"), "6130")
-                    r_spd = self.parse_u16(self.send_cmd(in_s, out_s, "02217A1"), "617A")
-                    r_tps = self.parse_u16(self.send_cmd(in_s, out_s, "02213C1"), "613C")
-                    r_aps = self.parse_u16(self.send_cmd(in_s, out_s, "02213B1"), "613B")
-                    r_map = self.parse_u16(self.send_cmd(in_s, out_s, "02213D1"), "613D")
-                    r_inj = self.parse_u16(self.send_cmd(in_s, out_s, "0221441"), "6144")
-                    r_trm = self.parse_u16(self.send_cmd(in_s, out_s, "0221591"), "6159")
+                    vals = {}
+                    raw_blob = ""
+                    for pid in ("30", "79", "3C", "3B", "3D", "44", "59"):
+                        raw_blob += "\n" + self.send_cmd(in_s, out_s, f"0221{pid}", wait=0.025)
 
-                    # Poll Engine Oil/Head Temp once every 50 cycles
-                    if cycle % 50 == 0:
-                        r_oil = self.parse_u16(self.send_cmd(in_s, out_s, "0221341"), "6134")
-                        if r_oil is not None:
-                            oil_temp = r_oil - 40
+                    if cycle % 40 == 0:
+                        raw_blob += "\n" + self.send_cmd(in_s, out_s, "022134", wait=0.025)
+
+                    # Self-aligning regex parser maps every 61XXYYYY reply to its exact PID
+                    self.extract_all_pids(raw_blob, vals)
+
+                    if "34" in vals:
+                        oil_temp = vals["34"] - 40
 
                     t_now = round(time.monotonic() - start_t, 3)
-                    tps = round(r_tps / 10.0, 1) if r_tps is not None else ""
-                    aps = round(r_aps / 10.0, 1) if r_aps is not None else ""
-                    map1 = round(r_map / 10.0, 1) if r_map is not None else ""
-                    inj1 = round(r_inj / 100.0, 2) if r_inj is not None else ""
-                    stft1 = round((r_trm - 40000) / 400.0, 2) if r_trm is not None else ""
+                    rpm = vals.get("30", "")
+                    spd = vals.get("79", "")
+                    tps = round(vals["3C"] / 10.0, 1) if "3C" in vals else ""
+                    aps = round(vals["3B"] / 10.0, 1) if "3B" in vals else ""
+                    map1 = round(vals["3D"] / 10.0, 1) if "3D" in vals else ""
+                    inj1 = round(vals["44"] / 100.0, 2) if "44" in vals else ""
+                    stft1 = round((vals["59"] - 40000) / 400.0, 2) if "59" in vals else ""
 
-                    w.writerow([
-                        t_now,
-                        r_rpm if r_rpm is not None else "",
-                        r_spd if r_spd is not None else "",
-                        tps,
-                        aps,
-                        map1,
-                        inj1,
-                        stft1,
-                        oil_temp,
-                    ])
+                    w.writerow([t_now, rpm, spd, tps, aps, map1, inj1, stft1, oil_temp])
                     f.flush()
 
-                    if cycle % 5 == 0:
+                    if cycle % 3 == 0:
                         hz = round(cycle / t_now, 1) if t_now > 0.5 else 0.0
                         self.update_ui(
-                            f"FAST LOGGING ({hz} Hz | {t_now:.1f}s)\n\n"
-                            f"RPM: {r_rpm}   |   Speed: {r_spd} km/h\n"
+                            f"FAST LOGGING ({hz} Hz | {t_now:.1f}s)\n"
+                            f"Folder: {script_dir}\n\n"
+                            f"RPM: {rpm}   |   Speed: {spd} km/h\n"
                             f"TPS: {tps}%   |   Grip: {aps}%\n"
                             f"MAP: {map1} kPa   |   Inj: {inj1} ms\n"
                             f"Closed-Loop Trim: {stft1}%   |   Oil: {oil_temp}°C\n\n"
@@ -203,22 +187,13 @@ class DucatiFastLoggerApp(App):
         finally:
             if in_s and out_s:
                 try:
-                    self.send_cmd(in_s, out_s, "0120")
-                    self.send_cmd(in_s, out_s, "ATPC")
+                    self.send_cmd(in_s, out_s, "0120", wait=0.05)
+                    self.send_cmd(in_s, out_s, "ATPC", wait=0.05)
                 except Exception:
                     pass
             if sock:
                 try:
                     sock.close()
-                except Exception:
-                    pass
-            if csv_path:
-                try:
-                    PythonActivity = autoclass("org.kivy.android.PythonActivity")
-                    MediaScanner = autoclass("android.media.MediaScannerConnection")
-                    MediaScanner.scanFile(
-                        PythonActivity.mActivity, [csv_path], ["text/csv"], None
-                    )
                 except Exception:
                     pass
 
