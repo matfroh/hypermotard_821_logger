@@ -60,7 +60,7 @@ All commands below use **KWP2000 Service `0x21` (`ReadDataByLocalIdentifier`)** 
 
 | Command | ECU ID | Parameter | Unit | Scaling Formula | Verified Empirical Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`02213D`** | `ECU_3D` | **MAP Cylinder 1 (Horizontal)** | `kPa` | `(A*256 + B) / 10` | Manifold absolute pressure (`~89 kPa` idle, drops on open throttle) |
+| **`02213D`** | `ECU_3D` | **MAP Cylinder 1 (Horizontal)** | `kPa` | `(A*256 + B) / 10` | Manifold absolute pressure (`~89 kPa` idle, drops on open throttle //// TO BE VERIFIED / DOES NOT MAKE SENSE) |
 | **`02213F`** | `ECU_3F` | **MAP Cylinder 2 (Vertical)** | `kPa` | `(A*256 + B) / 10` | Manifold absolute pressure (`~89 kPa` idle) |
 | **`022138`** | `ECU_38` | **Barometric Pressure** | `kPa` | `(A*256 + B) / 10` | Ambient atmospheric pressure (`96.8 kPa` at ~400 m elevation) |
 | **`022131`** | `ECU_31` | **Engine Coolant Temp (ECT)** | `°C` | `(A*256 + B) - 40` | Standard `+40` offset (`46` raw = `6°C`) |
