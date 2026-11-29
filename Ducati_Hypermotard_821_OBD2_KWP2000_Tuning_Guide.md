@@ -91,7 +91,7 @@ All commands below use **KWP2000 Service `0x21` (`ReadDataByLocalIdentifier`)** 
 | **`022165`** | `ECU_65` | **ECU Operating State Flag** | `raw` | `A` | `0–4` during stationary/idle/cruise; `253–255` on overrun/transients |
 | **`022186`** | `ECU_86` | **Engine Stopped / Neutral Flag** | `flag` | `A` | `1` when engine stopped / neutral; `0` while engine is running |
 
-> **Gear Position Note:** The 2013–2015 Hypermotard 821 has no physical gear position sensor or dash gear indicator. Calculate active gear (`1st` through `6th`) in post-processing from `Speed_kmh / (RPM / 1000)` (`1st ≈ 11.5`, `2nd ≈ 14.2`, `3rd ≈ 16.9`, `4th ≈ 19.7`, `5th ≈ 22.2`, `6th ≈ 24.5 km/h per 1,000 RPM`).
+> **Gear Position Note:** The 2013–2015 Hypermotard 821 has no physical gear position sensor or dash gear indicator. Calculate active gear (`1st` through `6th`) in post-processing from `Speed_kmh / (RPM / 1000)` (`1st ≈ 8.7`, `2nd ≈ 12.1`, `3rd ≈ 15.3`, `4th ≈ 18.1`, `5th ≈ 20.5`, `6th ≈ 22.3 km/h per 1,000 RPM`).
 
 ---
 
