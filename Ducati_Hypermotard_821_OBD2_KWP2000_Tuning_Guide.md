@@ -1,13 +1,26 @@
 # Ducati Hypermotard 821 (2013–2015) — OBD2 / KWP2000 Telemetry, AFR & Virtual Dyno Guide
 
-Complete technical reference for logging live engine telemetry from a **2013–2015 Ducati Hypermotard 821 (Magneti Marelli 7SM ECU)** using a Bluetooth **ELM327 v1.5** adapter on Android, macOS, or Windows.
+Technical reference for logging live engine telemetry from a **2013–2015 Ducati Hypermotard 821 (Magneti Marelli 7SM ECU)** using a Bluetooth **ELM327 v1.5** adapter on Android, macOS, or Windows.
+
+**Revision 30.11.2026.** This version corrects the earlier PID map using four data sets and a stationary probe (details in section 9). Several channels that were previously labelled as MAP, barometric pressure and battery voltage turned out to be something else; they are listed in section 5 so they are not re-introduced.
+
+**Status tags used below**
+
+| Tag | Meaning |
+| :--- | :--- |
+| **Verified** | Direct evidence in our own logs (raw frames, state changes, known events) |
+| **Plausible** | Consistent with the data, but not independently confirmed |
+| **Unconfirmed** | Label or scale is a guess |
+| **Rejected** | Earlier label shown to be wrong |
 
 ---
 
 ## 1. Hardware & Wiring Requirements
 
+*(Unchanged from the previous revision, not re-tested in this analysis.)*
+
 ### Adapter Compatibility
-* **Required Chipset:** Genuine **ELM327 v1.4 or v1.5** (e.g., Lonelec Bluetooth v1.5). Budget `v2.1` clones lack `ATCAF0` and raw ISO-TP framing commands and will fail to handshake with the Marelli 7SM.
+* **Required Chipset:** ELM327 v1.4 or v1.5 class adapter (e.g., Lonelec Bluetooth v1.5). Adapters that cannot do `ATCAF0` and raw ISO-TP framing will fail to handshake with the Marelli 7SM. The Lonelec v1.5 works with `ATCAF0`.
 * **Ducati 4-Pin DDA to 16-Pin OBD2 Pinout:**
   * **Ducati Pin 1** (Red/White) → **OBD2 Pin 16** (+12V Battery)
   * **Ducati Pin 2** (Black) → **OBD2 Pins 4 & 5** (Ground)
@@ -15,14 +28,14 @@ Complete technical reference for logging live engine telemetry from a **2013–2
   * **Ducati Pin 4** (White/Blue, CAN-Low) → **OBD2 Pin 14** (CAN-L)
 
 ### Connection Behavior by Module
-* **Engine ECU (`7E0` / `7E8`):** Responds continuously to KWP2000 diagnostic queries (`021001` → `025001`) both stationary and while riding. Requires ignition key ON and red engine kill-switch in **RUN**.
-* **BBS / ABS Module (`7E2` / `7EA`):** Responds to `021081` → `025081` only when stationary; locks out diagnostic polling once the motorcycle is in motion as a safety precaution. Always poll vehicle speed from the Engine ECU (`02217A`) instead.
+* **Engine ECU (`7E0` / `7E8`):** Responds continuously to KWP2000 diagnostic queries both stationary and while riding. Requires ignition key ON and red engine kill-switch in **RUN**.
+* **BBS / ABS Module (`7E2` / `7EA`):** Reported to respond only when stationary. Always poll vehicle speed from the Engine ECU (`02217A` → PID `79`) instead. *(Not re-tested.)*
 
 ---
 
 ## 2. ELM327 Initialization Sequence
 
-Standard passenger-car OBD2 apps fail because the pre-Euro 5 Marelli 7SM rejects standard Mode `01` (`0100`) and UDS Mode `22` (`0322...`) requests, and requires manual ISO-TP PCI length formatting (`ATCAF0`).
+The Marelli 7SM answers neither standard OBD-II Mode `01` nor UDS Mode `22`. Both return a negative response with NRC `0x11` (service not supported): `03 7F 01 11` and `03 7F 22 11` (**Verified**, probe 29.11.2026). Service `0x21` (KWP2000) is the only one that returned live data in our tests, and requests need a manual ISO-TP length byte (`ATCAF0`).
 
 ```text
 ATZ          # Reset ELM327
@@ -34,93 +47,204 @@ ATSP6        # Protocol 6: ISO 15765-4 CAN (11-bit ID, 500 kbaud)
 ATCAF0       # CAN Auto-Formatting OFF (manual PCI length bytes required)
 ATSH7E0      # Set transmit header to Engine ECU (7E0)
 ATCRA7E8     # Filter receive address to Engine ECU reply (7E8)
-021001       # Open KWP2000 Standard Diagnostic Session -> replies 025001
+ATAT2        # Aggressive adaptive timing (measured ~11-13 % faster polling)
+021001       # Open KWP2000 Standard Diagnostic Session
 ```
 
-* **Session Keep-Alive:** Resend `021001` every ~3 seconds (`25–30` polling cycles) so the diagnostic session does not time out.
-* **Clean Session Exit:** Send `0120` (KWP2000 `StopDiagnosticSession` → replies `0160`) followed by `ATPC` (`Protocol Close`) before closing the serial socket.
+* **ATAT2:** `ATAT1` gave no measurable change. `ATAT2` shortened the row time from 0.762 s to 0.648 s with 7 requests per row, and from ~0.45 s to ~0.40 s with 4 requests per row (stationary tests). The gain grows after a few seconds of traffic.
+* **Session keep-alive:** resend `021001` every ~3 seconds so the diagnostic session does not time out.
+* **Clean session exit:** send `0120` followed by `ATPC` (protocol close) before closing the serial socket.
+* **Trailing `1` on commands:** not used and not needed with this approach (see section 6).
 
 ---
 
-## 3. Verified Magneti Marelli 7SM KWP2000 PID Map (`0221xx`)
+## 3. Frame Formats and Identifier Space
 
-All commands below use **KWP2000 Service `0x21` (`ReadDataByLocalIdentifier`)** sent as `0221<PID>` (or `0221<PID>1` with trailing `1` for immediate single-frame ELM327 reply). Responses follow the format `04 61 <PID> <BYTE_A> <BYTE_B>` (or `03 61 <PID> <BYTE_A>` for 1-byte flags).
+### Reply formats (**Verified**, 9,476 raw replies from the 29.11.2026 ride, all consistent)
 
-### A. Core Engine, Throttle & Speed Channels
+| Type | Raw frame | Decoding |
+| :--- | :--- | :--- |
+| 16-bit value | `04 61 PP AA BB` | `AA*256 + BB` (big-endian, unsigned) |
+| 8-bit value | `03 61 PP AA` | `AA` |
+| Negative response | `03 7F 21 31` | NRC `0x31` = request out of range (identifier does not exist) |
 
-| Command | ECU ID | Parameter | Unit | Scaling Formula | Verified Empirical Notes |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **`022130`** | `ECU_30` | **Engine RPM** | `rpm` | `A*256 + B` | `0` off; `~1,350–1,650` idle; `1:1` direct integer |
-| **`022179`** | `ECU_79` | **Vehicle Speed** | `km/h` | `1.0 (0 offset)` | `0` stationary; tracks true road speed (`1:1` integer) |
-| **`02213B`** | `ECU_3B` | **Twistgrip Position (APS)** | `%` | `(A*256 + B) / 10` | Handlebar grip demand (`0.0%` closed to `100.0%` WOT) |
-| **`02213C`** | `ECU_3C` | **Throttle Body 1 (TPS1)** | `%` | `(A*256 + B) / 10` | `16.6%` key-on resting; `~12.4%` warm idle; RbW-capped |
-| **`02213E`** | `ECU_3E` | **Throttle Body 2 (TPS2)** | `%` | `(A*256 + B) / 10` | `16.7%` key-on resting; tracks `TPS1` across rev range |
+`04` / `03` is the ISO-TP single-frame length byte left in place by `ATCAF0`. The PID echoed in every reply matched the PID requested in 100 % of cases, so the parser cannot slip by one position. All replies were single-frame; no multi-frame (`10 xx ...`) replies exist.
 
-### B. Air Pressure & Temperature Channels
+### Identifier census (**Verified**, probe 29.11.2026, service `0x21`, IDs `0x01`–`0xFE`)
 
-| Command | ECU ID | Parameter | Unit | Scaling Formula | Verified Empirical Notes |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **`02213D`** | `ECU_3D` | **MAP Cylinder 1 (Horizontal)** | `kPa` | `(A*256 + B) / 10` | Manifold absolute pressure (`~89 kPa` idle, drops on open throttle //// TO BE VERIFIED / DOES NOT MAKE SENSE) |
-| **`02213F`** | `ECU_3F` | **MAP Cylinder 2 (Vertical)** | `kPa` | `(A*256 + B) / 10` | Manifold absolute pressure (`~89 kPa` idle) |
-| **`022138`** | `ECU_38` | **Barometric Pressure** | `kPa` | `(A*256 + B) / 10` | Ambient atmospheric pressure (`96.8 kPa` at ~400 m elevation) |
-| **`022131`** | `ECU_31` | **Engine Coolant Temp (ECT)** | `°C` | `(A*256 + B) - 40` | Standard `+40` offset (`46` raw = `6°C`) |
-| **`022132`** | `ECU_32` | **Intake Air Temp (IAT)** | `°C` | `(A*256 + B) - 40` | Airbox sensor (`55` raw = `15°C` cold, rises with heat soak) |
-| **`022134`** | `ECU_34` | **Engine Oil / Head Temp** | `°C` | `(A*256 + B) - 40` | Reaches `~100–105°C` (`140–145` raw) during warm street riding |
-
-### C. Fuel Injection, O2 Sensors & Closed-Loop Fuel Trims
-
-| Command | ECU ID | Parameter | Unit | Scaling Formula | Verified Empirical Notes |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **`022144`** | `ECU_44` | **Actual Injector Pulse Cyl 1** | `ms` | `(A*256 + B) / 100` | Final injector open time (`~6.2 ms` idle, `0 ms` DFCO decel) |
-| **`022145`** | `ECU_45` | **Actual Injector Pulse Cyl 2** | `ms` | `(A*256 + B) / 100` | Final injector open time (`~6.1 ms` idle) |
-| **`022146`** | `ECU_46` | **Base Fuel Table Pulse Cyl 1** | `ms` | `(A*256 + B) / 100` | Pre-trim base map pulse width (`~5.1 ms` idle) |
-| **`022147`** | `ECU_47` | **Base Fuel Table Pulse Cyl 2** | `ms` | `(A*256 + B) / 100` | Pre-trim base map pulse width (`~5.0 ms` idle) |
-| **`022157`** | `ECU_57` | **Narrowband O2 Voltage Cyl 1** | `mV` | `A*256 + B` | Oscillates `~15–1050 mV` during closed-loop cruise |
-| **`022158`** | `ECU_58` | **Narrowband O2 Voltage Cyl 2** | `mV` | `A*256 + B` | Oscillates `~15–980 mV` during closed-loop cruise |
-| **`022159`** | `ECU_59` | **Closed-Loop Fuel Trim Cyl 1** | `%` | `((A*256 + B) - 40000) / 400` | Centered at `40000` (`0.0%`); swings `~36000` (`-10%`) to `46000` (`+15%`) |
-| **`02215A`** | `ECU_5A` | **Closed-Loop Fuel Trim Cyl 2** | `%` | `((A*256 + B) - 40000) / 400` | Centered at `40000` (`0.0%`); tracks Cyl 2 closed-loop correction |
-
-### D. Ignition, Air Load & Status Flags
-
-| Command | ECU ID | Parameter | Unit | Scaling Formula | Verified Empirical Notes |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **`02214A`** | `ECU_4A` | **Ignition Advance** | `° BTDC` | `(A*256 + B) / 10` | `5.5°` key-on; `~12–13°` idle; up to `~41°` light cruise |
-| **`02214F`** | `ECU_4F` | **Cylinder 1 Air Load** | `raw` | `A*256 + B` | `0` on DFCO decel; scales with cylinder air charge |
-| **`022150`** | `ECU_50` | **Cylinder 2 Air Load** | `raw` | `A*256 + B` | `0` on DFCO decel; scales with cylinder air charge |
-| **`022136`** | `ECU_36` | **Battery Voltage** | `V` | `(A*256 + B) * 0.0625` | `204` (`12.75V`) key-on engine off |
-| **`022165`** | `ECU_65` | **ECU Operating State Flag** | `raw` | `A` | `0–4` during stationary/idle/cruise; `253–255` on overrun/transients |
-| **`022186`** | `ECU_86` | **Engine Stopped / Neutral Flag** | `flag` | `A` | `1` when engine stopped / neutral; `0` while engine is running |
-
-> **Gear Position Note:** The 2013–2015 Hypermotard 821 has no physical gear position sensor or dash gear indicator. Calculate active gear (`1st` through `6th`) in post-processing from `Speed_kmh / (RPM / 1000)` (`1st ≈ 8.7`, `2nd ≈ 12.1`, `3rd ≈ 15.3`, `4th ≈ 18.1`, `5th ≈ 20.5`, `6th ≈ 22.3 km/h per 1,000 RPM`).
+* **89 identifiers respond**, all inside `0x30`–`0x92`: 61 return 16-bit values and 28 return 8-bit values.
+* **165 identifiers return NRC `0x31`** (do not exist), including these gaps inside the range: `39`, `4D`, `4E`, `51`, `52`, `6C`, `6D`, `7C`, `7D`, `8A`.
+* **No identifier is multi-frame and none returned a "security / conditions" error.** There is no hidden MAP block in service `0x21`, `0x01` or `0x22`.
 
 ---
 
-## 4. High-Speed 10 Hz Logging Strategy
+## 4. PID Map (`0221xx`)
 
-Because ELM327 Bluetooth adapters poll sequentially (`~15–20 ms` per single-frame command), polling all 89 channels takes ~8–10 seconds per row. For high-resolution **Virtual Road Dyno** and **AFR / Fuel Trim** logging (~8–10 Hz):
+Commands are sent as `0221<PID>` and answered as described in section 3.
 
-1. Poll **only 7 core channels** on `7E0`: `0221301` (RPM), `02217A1` (Speed), `02213C1` (TPS), `02213B1` (Twistgrip), `02213D1` (MAP1), `0221441` (Inj1), and `0221591` (Closed-Loop Trim 1).
-2. Append trailing **`1`** to each command (`0221301`) so the ELM327 returns the `>` prompt immediately after receiving 1 CAN frame instead of waiting for its `ATST` timeout.
-3. Poll slow temperature channels (`0221341` Oil Temp) once every 50 cycles.
+### A. Core engine, throttle & speed
 
-### Android (Pydroid 3 app) Implementation Notes
-* **RFCOMM Connection:** Use `device.createInsecureRfcommSocketToServiceRecord(UUID)` with a reflection fallback to `device.createRfcommSocket(1)` for older Android Classic Bluetooth stacks.
-* **Prevent Sleep Throttling:** Add `WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON` in `on_start()` and exempt Pydroid 3 from battery optimization so Android does not throttle Bluetooth polling mid-ride.
+| Command | ECU ID | Parameter | Unit | Scaling | Status | Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `022130` | `ECU_30` | Engine RPM | rpm | `A*256+B` | **Verified** | 0 engine off; ~1,300–1,700 warm idle |
+| `022179` | `ECU_79` | Vehicle speed | km/h | `1.0` | **Plausible** | Integer km/h; not compared with GPS |
+| `02213B` | `ECU_3B` | Twistgrip position | % | `(A*256+B)/10` | **Verified** | 0.0 closed to 100.0 % |
+| `02213C` | `ECU_3C` | Throttle position 1 (TPS1) | % | `(A*256+B)/10` | **Verified** | 16.5–16.6 % at key-on, ~12.4–13.1 % closed throttle while running. Highest seen 74.6 % |
+| `02213E` | `ECU_3E` | Throttle position 2 (TPS2) | % | `(A*256+B)/10` | **Plausible** | Twin of TPS1, within ~0.2 % |
+
+At 100 % twistgrip the TPS reached only ~59–64 % in the 29.11 ride (and 74.6 % in the 14:23 drive), so the throttle is electronically limited.
+
+### B. Temperatures
+
+| Command | ECU ID | Parameter | Unit | Scaling | Status | Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `022134` | `ECU_34` | Engine temperature (coolant or oil) | °C | `(A*256+B) - 40` | **Plausible** | Logged 6–90 °C in a 22 min drive and 8–105 °C in the 27.11 scan. `ECU_33` carries identical values |
+| `022131` | `ECU_31` | Slow temperature (label uncertain) | °C | `(A*256+B) - 40` | **Unconfirmed** | Rose only 6 → 10 °C while `ECU_34` rose 8 → 105 °C in the same scan, which is unlike a coolant sensor. Possibly an ambient-type temperature |
+| `022132` | `ECU_32` | Intake air temperature (IAT) | °C | `(A*256+B) - 40` | **Plausible** | 15 → 30 °C during the scan (heat soak) |
+| `022135` | `ECU_35` | Unknown temperature-type value | — | — | **Unconfirmed** | Constant 48 raw throughout |
+
+### C. Fuel, O2 sensors & closed-loop trims
+
+| Command | ECU ID | Parameter | Unit | Scaling | Status | Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `022159` | `ECU_59` | Short-term fuel trim, cylinder 1 | % | `((A*256+B) - 40000)/400` | **Verified** (scale) | Centered on 40000. Observed range −16.5 to +10.5 % in the 29.11 ride; exactly 0 in open loop |
+| `02215A` | `ECU_5A` | Short-term fuel trim, cylinder 2 | % | `((A*256+B) - 40000)/400` | **Plausible** | Same scale, correlates 0.45 with `ECU_59` |
+| `022157` | `ECU_57` | Narrowband O2 sensor 1 | mV (assumed) | `A*256+B` | **Plausible** | Bimodal: lean cluster below ~200, rich cluster 600–900+; only 13 of 163 samples between 200 and 600. Direction relative to trim not yet verified |
+| `022158` | `ECU_58` | Narrowband O2 sensor 2 | mV (assumed) | `A*256+B` | **Plausible** | Same pattern as `ECU_57` |
+| `022144` / `022145` | `ECU_44` / `ECU_45` | Injector-related pulse value, cyl 1 / 2 | ms (assumed) | `(A*256+B)/100` | **Unconfirmed** | ~6.35 / 6.21 ms at idle. See notes below |
+| `022146` / `022147` | `ECU_46` / `ECU_47` | Pulse value, cyl 1 / 2 (lower) | ms (assumed) | `(A*256+B)/100` | **Unconfirmed** | ~5.27 / 5.16 ms at idle. `44`/`46` ratio is 1.20 ± 0.06 |
+| `022148` / `022149` | `ECU_48` / `ECU_49` | Pulse value, second pair | ms (assumed) | `(A*256+B)/100` | **Unconfirmed** | ~6.36 / 6.16 ms at idle |
+
+Notes on the pulse values (`44`–`49`):
+* Running values for `ECU_44` ranged 4.02–9.4 ms in the 22 min drive and 4.03–9.23 ms in the ride. It never read 0 ms, including 380 coasting rows (RPM above 3,000 with the twistgrip closed).
+* Within the same TPS/RPM cell, a 1 % change in `ECU_59` changed `ECU_44` by −0.2 % (±0.14 %), and `44`–`49` show no correlation with either trim once TPS and RPM are removed. They are therefore **not the final trimmed pulse**, and the former labels "actual" and "base map" are unproven.
+* The absolute scale (÷100 = ms) has not been verified against an external reference.
+
+### D. Ignition, load-type values, supply voltage & status
+
+| Command | ECU ID | Parameter | Unit | Scaling | Status | Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `022155` / `022156` | `ECU_55` / `ECU_56` | Battery / system voltage | V | `A / 10` (8-bit) | **Verified** | 11.7 V key-on, dips to 8.5 and 10.0 V while cranking, 13.3–14.6 V running |
+| `022172` | `ECU_72` | Engine running flag | flag | `A` (8-bit) | **Verified** | 0 engine off, 100 as soon as RPM appears |
+| `02214A` | `ECU_4A` | Ignition advance | ° BTDC | `(A*256+B)/10` | **Plausible** | 5.5° at key-on, up to 41.2° in the scan. `ECU_4B` has the same range (second plug/cylinder, likely) |
+| `02214F` / `022150` | `ECU_4F` / `ECU_50` | Cylinder air-load type value | raw | `A*256+B` | **Unconfirmed** | 0 engine off; ~1,100–1,300 at idle; correlates 0.56–0.67 with `44`/`46`. Very noisy and not explained by TPS and RPM (cross-validated R² ≤ 0.21) |
+| `022165` | `ECU_65` | ECU state flag | raw (8-bit) | `A` | **Plausible** | 0–5, with 255 spikes |
+| `022186` | `ECU_86` | Engine stopped / neutral flag | flag (8-bit) | `A` | **Plausible** | 1 engine off, mostly 0 running |
+
+> **Gear position note:** the 2013–2015 Hypermotard 821 has no gear position sensor. Calculate gear in post-processing from `Speed_kmh / (RPM / 1000)` (`1st ≈ 8.7`, `2nd ≈ 12.1`, `3rd ≈ 15.3`, `4th ≈ 18.1`, `5th ≈ 20.5`, `6th ≈ 22.3 km/h per 1,000 RPM`). *(Not re-tested.)*
+
+### E. Channels identified as derived or unknown
+
+| ECU ID | Finding | Status |
+| :--- | :--- | :--- |
+| `ECU_3D`, `ECU_3F` | **Inverted throttle-sensor tracks** (see section 5) | **Verified** |
+| `ECU_36`, `ECU_37`, `ECU_3A` | Raw twistgrip-sensor-type tracks: 204 raw at closed grip, rising to 512–635, correlation 0.79–0.93 with the twistgrip | **Plausible** |
+| `ECU_40`–`ECU_43` | **TPS-derived index**, not air charge: smooth function of TPS (`log(PID40)` cross-validated R² 0.84 from TPS and RPM), weak dependence on RPM, engine-off value (67) lies on the running TPS curve | **Plausible** |
+| `ECU_38` | **Unreliable two-state value** (see section 5) | **Rejected** as barometer |
+| `ECU_5B`, `ECU_5C` | Pressure-like scale (86.0 engine off, clips at 100.0), **rises** with RPM (r 0.74) and speed (r 0.68) | **Unconfirmed** |
+| `ECU_7A`, `ECU_7B` | 1128 engine off, 516–655 running, no relation to TPS or RPM | **Unconfirmed** |
+| `ECU_53`, `ECU_54` | 1350 engine off, 1400–1700 running | **Unconfirmed** |
+| `ECU_5D`, `ECU_5E`, `ECU_66` | 8-bit counters, 0–5 | **Unconfirmed** |
+| `ECU_77`, `ECU_78` | 8-bit, constant 5 | **Unconfirmed** |
+| `ECU_7E`, `ECU_7F`, `ECU_80`, `ECU_8C`, `ECU_8D` | 8-bit state values (`7E`: 8 → 4 after start, `80`: 1 → 4, `8C`/`8D`: 1–8, `7F`: spikes to 64–128) | **Unconfirmed** |
+| `ECU_81`, `ECU_83`–`ECU_92` | 8-bit flags and constants (e.g. `84` = 255, `90` = 100 with dips to 50, `91`/`92` = 0). Not polled in the live stationary capture, scan values only | **Unconfirmed** |
+
+**There is no accessible MAP channel.** Nothing in the 89 identifiers has the expected MAP behavior (engine-off equal to ambient, far lower at idle, rising toward ambient with throttle, falling with RPM at fixed throttle).
 
 ---
 
-## 5. Post-Processing Formulas (AFR & Virtual Road Dyno)
+## 5. Rejected Earlier Identifications
 
-* **Closed-Loop Fuel Trim (%):**
-  $$	ext{STFT (\%)} = rac{	ext{ECU\_59} - 40000}{400}$$
-* **Total Enrichment vs. Base Map (%):**
-  $$	ext{Total Fuel Correction (\%)} = \left(rac{	ext{ECU\_44}}{	ext{ECU\_46}} - 1
-ight) 	imes 100$$
-* **Speed-Density Air Mass per Cylinder (`mg`):**
-  $$m_{	ext{air}} = V_{	ext{cyl}} 	imes \eta_v 	imes rac{P_{	ext{MAP}}}{R_{	ext{air}} \cdot T_{	ext{IAT}}}$$
-  *(where $V_{	ext{cyl}} = 410.5	ext{ cm}^3$ per cylinder on the 821cc twin)*
-* **Virtual Road Dyno Wheel Power (`W`):**
-  $$P_{	ext{wheel}} = \left( m_{	ext{total}} \cdot rac{\Delta v}{\Delta t} + rac{1}{2} 
-ho C_d A v^2 + m_{	ext{total}} g C_{rr} 
-ight) \cdot v$$
-  *(Baseline Hypermotard 821 constants: $m_{	ext{total}} pprox 278	ext{ kg}$ wet bike + rider, $C_d A pprox 0.56	ext{ m}^2$, $C_{rr} pprox 0.015$, drivetrain loss $pprox 10\%$)*
+| Earlier label | What it really is | Evidence |
+| :--- | :--- | :--- |
+| **`ECU_3D` "MAP cylinder 1 (horizontal)"**, kPa | Inverted throttle-sensor track: `3D/10 = 101.7 − 0.98 × TPS` | R² 0.995 against TPS alone; the RPM coefficient is ~0.02 kPa per 1000 rpm; predicts the key-on reading exactly (TPS 16.5 % → 85.4, measured 85.4). A real MAP would depend strongly on RPM and would equal ambient with the engine off |
+| **`ECU_3F` "MAP cylinder 2 (vertical)"**, kPa | Same, other throttle body: `3F/10 = 102.5 − 1.02 × TPS` | R² 0.964 |
+| **`ECU_38` "Barometric pressure"**, kPa | Two-state internal value, not a barometer | Reads 968 at rest and at idle, then flips to 104 (10.4 kPa) during throttle blips (RPM above ~2,150 with TPS ≥ 13.7 %, 11 of 93 running rows); only 104 and 967–969 ever appear. Read the same 968 on 27.11 and 29.11 although station pressure differed by ~5 hPa. Do not use for baro correction |
+| **`ECU_36` "Battery voltage"**, `×0.0625` | Twistgrip-sensor-type raw track | Correlates 0.79 with the twistgrip and 0.80 with TPS; real voltage is `ECU_55`/`ECU_56` |
+| **`ECU_44` "Actual injector pulse (final, includes trims), 0 ms on DFCO"** | Pulse-type value that ignores the closed-loop trims | −0.2 % response to a 1 % trim; minimum 4.02 ms in a 22 min drive, including 380 coasting rows |
+| **`ECU_46`/`ECU_47` "base fuel table pulse"** | Pulse-type value, label unproven | See section 4C |
+| **Formula: total enrichment = (44/46 − 1) × 100** | Not a measure of trim or enrichment | The ratio is ~1.20 ± 0.06 and does not follow the trim or the coolant temperature |
+| **Formula: speed-density air mass using `ECU_3D` as MAP** | Invalid, there is no MAP input | See above |
+| **Polling at 8–10 Hz with ~15–20 ms per command** | Measured ~51–60 ms per command | See section 6 |
+| **Trailing `1` on commands to speed up replies** | Not used; not needed | See section 6 |
+
+---
+
+## 6. High-Speed Logging Strategy (measured)
+
+### Measured adapter performance (Lonelec ELM327 v1.5, `ATAT2`)
+
+| Condition | Time per request | Notes |
+| :--- | :--- | :--- |
+| Engine off, no `ATAT`, 7 PIDs/row | ~108 ms | 1.3 Hz row rate |
+| Engine off, `ATAT2`, 4 PIDs/row | ~100 ms | ~2.5 Hz |
+| Engine running (road) | ~51–60 ms | ~20 requests/s |
+| Full 89-identifier scan | ~9.5 s per sweep | Channels are sampled seconds apart |
+
+Polling more channels does not shorten the per-request time. Throughput comes from sending **fewer requests per row**.
+
+### Current logger design (`DucatiFastLoggerApp_test.py`)
+
+1. **Fast channels, every row:** `30` (RPM), `79` (speed), `3C` (TPS).
+2. **Slow rotation, one per row:** `3B` (twistgrip), `44`, `59` (STFT1), `5A` (STFT2), `57` (O2 1), `58` (O2 2). Each is refreshed every 6 rows (~1.6 s) and held in between.
+3. **Every 40 rows:** `34` (engine temperature) and `38` (reference only, see section 5).
+4. **Command format:** `0221<PID>` with `ATCAF0`; the parser keys on the PID echoed in each reply.
+5. **Typical row rate:** ~4.2 Hz on the road with four requests per row (3.7 Hz with raw logging and extra diagnostic PIDs).
+6. **Raw log:** every request and reply is also written to `<name>_raw.csv` (`Time_s`, `Cycle`, `Cmd`, `Reply`). Use it for fresh-sample analysis and to check frame lengths.
+7. **Freshness:** the main CSV repeats held values. The `SlowPID` column names the channel that was polled on that row; only use a slow channel's value on rows where it matches (e.g. `STFT1_pct` when `SlowPID == "59"`). Filter `Baro38_mbar` to values above 500 if you use it at all.
+
+### Android (Pydroid 3 or APK) implementation notes
+* **RFCOMM connection:** `device.createInsecureRfcommSocketToServiceRecord(UUID)` with a reflection fallback to `device.createRfcommSocket(1)` for older stacks.
+* **Prevent sleep throttling:** `WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON` in `on_start()`, and exempt the app from battery optimization.
+* **APK builds:** the app needs the Bluetooth runtime permission on Android 12+, and the CSV should go to the app's external files folder so it can be copied off the phone.
+
+---
+
+## 7. Post-Processing
+
+### Closed-loop trim
+
+$$\text{STFT (\%)} = \frac{\text{ECU\_59} - 40000}{400}$$
+
+The same formula applies to `ECU_5A` for cylinder 2.
+
+### AFR-related maps (RPM on y, TPS on x)
+
+A narrowband O2 sensor reports only rich or lean around stoichiometric. It does **not** give a numeric AFR, and at open loop (trim exactly 0 at higher load) it saturates on rich. Useful per-cell quantities:
+1. Mean STFT1 and STFT2 (how much the ECU adds or removes).
+2. Fraction of fresh samples with O2 above 450 mV (rich). A well-controlled closed loop sits near 40–60 %.
+3. Mean `ECU_44` as a relative fuelling index (not milliseconds, not the trimmed pulse).
+4. Sample count per cell; mark cells open-loop when STFT is exactly 0.
+
+Use only freshly polled samples (from the raw file or via `SlowPID`). For a real numeric AFR a wideband sensor in the exhaust is required.
+
+Hypothesis (unverified): Marelli fuelling on Ducati may use manifold pressure at low throttle and an alpha-N (TPS × RPM) strategy at higher throttle. Since no MAP value is readable, treat the low-TPS cells (idle and light cruise) with care, as their behavior may differ from the rest of the map.
+
+### Virtual road dyno wheel power
+
+$$P_{\text{wheel}} = \left( m_{\text{total}} \cdot \frac{\Delta v}{\Delta t} + \tfrac{1}{2}\rho C_d A v^2 + m_{\text{total}}\, g\, C_{rr} \right) \cdot v$$
+
+Baseline constants (not verified): $m_{\text{total}} \approx 278\ \text{kg}$ (bike + rider), $C_d A \approx 0.56\ \text{m}^2$, $C_{rr} \approx 0.015$, drivetrain loss ≈ 10 %. Speed from `ECU_79` is an integer km/h, so use smoothing for $\Delta v / \Delta t$.
+
+---
+
+## 8. Open Questions
+
+* Direction of the O2 / trim relationship (rich should reduce the trim): to be checked in the next ride.
+* Do the O2 sensors flip in closed loop and stay rich at open loop?
+* What do `ECU_44`–`ECU_49` represent, and what is their true scale? A fuel-consumption comparison over rides with different load profiles would test proportionality.
+* What are `ECU_38`, `ECU_5B`/`ECU_5C`, `ECU_4F`/`ECU_50` and `ECU_40`–`ECU_43`?
+* Whether more identifiers appear in a different diagnostic session (not tested; changing sessions on an ECU should not be done blindly).
+
+---
+
+## 9. Evidence Used for This Revision
+
+| Date | Data set |
+| :--- | :--- |
+| 27.11.2026 | Full scan of all responding identifiers (167 rows, ~9.5 s apart) |
+| 29.11.2026 14:23 | Road drive, 22.5 min, 5,651 rows, rotating polling with `ATAT2` |
+| 29.11.2026 17:36 | Ride, 9.6 min, 2,095 rows, with raw request/reply log (9,476 frames) |
+| 29.11.2026 19:52 | Stationary probe: identifier census, OBD-II / UDS probes, staged capture |
+
+Weather reference for baro checks: MeteoSwiss station Le Bouveret, 976 hPa (27.11) and 981.3 hPa (29.11), at 375 m; the bike was roughly 300 m higher.
