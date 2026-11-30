@@ -2,7 +2,7 @@
 
 Technical reference for logging live engine telemetry from a **2013–2015 Ducati Hypermotard 821 (Magneti Marelli 7SM ECU)** using a Bluetooth **ELM327 v1.5** adapter on Android, macOS, or Windows.
 
-**Revision 30.11.2026.** This version corrects the earlier PID map using four data sets and a stationary probe (details in section 9). Several channels that were previously labelled as MAP, barometric pressure and battery voltage turned out to be something else; they are listed in section 5 so they are not re-introduced.
+**Revision 30.11.2026 (update 2).** This version corrects the earlier PID map using five data sets and a stationary probe (details in section 9). Update 2 adds the O2-sensor and trim findings from the 30.11.2026 ride (sections 4C, 7 and 8). Several channels that were previously labelled as MAP, barometric pressure and battery voltage turned out to be something else; they are listed in section 5 so they are not re-introduced.
 
 **Status tags used below**
 
@@ -53,6 +53,7 @@ ATAT2        # Aggressive adaptive timing (measured ~11-13 % faster polling)
 
 * **ATAT2:** `ATAT1` gave no measurable change. `ATAT2` shortened the row time from 0.762 s to 0.648 s with 7 requests per row, and from ~0.45 s to ~0.40 s with 4 requests per row (stationary tests). The gain grows after a few seconds of traffic.
 * **Session keep-alive:** resend `021001` every ~3 seconds so the diagnostic session does not time out.
+* **ATST (planned test, not yet validated):** `ATST hh` sets the ELM327 reply timeout to `hh × 4 ms` (default `32` hex = 200 ms), and with adaptive timing the ELM stays at or below it. In the 30.11 ride 17.5 % of requests took ~204 ms, i.e. the default timeout, instead of ~51 ms. Add `ATST14` (80 ms) after `ATAT2` and after `ATZ` (a reset restores the default). Accept it only if the share of slow requests falls and the share of bad or empty replies in the raw log does not rise above ~0.3 %; otherwise try `ATST19` (100 ms). The init loop discards the replies, so a rejected command (`?`) shows up only as an unchanged timing.
 * **Clean session exit:** send `0120` followed by `ATPC` (protocol close) before closing the serial socket.
 * **Trailing `1` on commands:** not used and not needed with this approach (see section 6).
 
@@ -107,10 +108,10 @@ At 100 % twistgrip the TPS reached only ~59–64 % in the 29.11 ride (and 74.6 %
 
 | Command | ECU ID | Parameter | Unit | Scaling | Status | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `022159` | `ECU_59` | Short-term fuel trim, cylinder 1 | % | `((A*256+B) - 40000)/400` | **Verified** (scale) | Centered on 40000. Observed range −16.5 to +10.5 % in the 29.11 ride; exactly 0 in open loop |
-| `02215A` | `ECU_5A` | Short-term fuel trim, cylinder 2 | % | `((A*256+B) - 40000)/400` | **Plausible** | Same scale, correlates 0.45 with `ECU_59` |
-| `022157` | `ECU_57` | Narrowband O2 sensor 1 | mV (assumed) | `A*256+B` | **Plausible** | Bimodal: lean cluster below ~200, rich cluster 600–900+; only 13 of 163 samples between 200 and 600. Direction relative to trim not yet verified |
-| `022158` | `ECU_58` | Narrowband O2 sensor 2 | mV (assumed) | `A*256+B` | **Plausible** | Same pattern as `ECU_57` |
+| `022159` | `ECU_59` | Short-term fuel trim, cylinder 1 | % | `((A*256+B) - 40000)/400` | **Verified** (scale), sign **Plausible** | Centered on 40000. Range −15.9 to +10.8 % in the 30.11 ride; exactly 0 in open loop (29 % of samples). **Sign is probably inverted: positive = fuel removed** (section 7) |
+| `02215A` | `ECU_5A` | Short-term fuel trim, cylinder 2 | % | `((A*256+B) - 40000)/400` | **Verified** (pairing) | Same scale and sign convention. Pairs with `ECU_58` (own-cylinder response r = 0.37 vs 0.16 for the cross pairing) |
+| `022157` | `ECU_57` | Narrowband O2 sensor 1 | mV (assumed) | `A*256+B` | **Verified** | **High = rich**: reads 9 % rich in coast and 100 % rich while accelerating. Bimodal (only 6 % of samples between 200 and 600). Pairs with `ECU_59` (r = 0.46). Range 19–874 in the 30.11 ride |
+| `022158` | `ECU_58` | Narrowband O2 sensor 2 | mV (assumed) | `A*256+B` | **Verified** | Same behavior: 0 % rich in coast, 100 % while accelerating, 12 % of samples between 200 and 600. Pairs with `ECU_5A`. Range 13–892 |
 | `022144` / `022145` | `ECU_44` / `ECU_45` | Injector-related pulse value, cyl 1 / 2 | ms (assumed) | `(A*256+B)/100` | **Unconfirmed** | ~6.35 / 6.21 ms at idle. See notes below |
 | `022146` / `022147` | `ECU_46` / `ECU_47` | Pulse value, cyl 1 / 2 (lower) | ms (assumed) | `(A*256+B)/100` | **Unconfirmed** | ~5.27 / 5.16 ms at idle. `44`/`46` ratio is 1.20 ± 0.06 |
 | `022148` / `022149` | `ECU_48` / `ECU_49` | Pulse value, second pair | ms (assumed) | `(A*256+B)/100` | **Unconfirmed** | ~6.36 / 6.16 ms at idle |
@@ -118,6 +119,7 @@ At 100 % twistgrip the TPS reached only ~59–64 % in the 29.11 ride (and 74.6 %
 Notes on the pulse values (`44`–`49`):
 * Running values for `ECU_44` ranged 4.02–9.4 ms in the 22 min drive and 4.03–9.23 ms in the ride. It never read 0 ms, including 380 coasting rows (RPM above 3,000 with the twistgrip closed).
 * Within the same TPS/RPM cell, a 1 % change in `ECU_59` changed `ECU_44` by −0.2 % (±0.14 %), and `44`–`49` show no correlation with either trim once TPS and RPM are removed. They are therefore **not the final trimmed pulse**, and the former labels "actual" and "base map" are unproven.
+* During coasting (grip closed, RPM above 2,500 and falling) both O2 sensors read lean (0–9 % rich, median 14–19 mV), yet `ECU_44` stays at ~4.9 ms (minimum 4.08). A fuel cut would explain the lean reading, and the pulse value does not follow it, which again points to `ECU_44` not being the final pulse.
 * The absolute scale (÷100 = ms) has not been verified against an external reference.
 
 ### D. Ignition, load-type values, supply voltage & status
@@ -165,6 +167,7 @@ Notes on the pulse values (`44`–`49`):
 | **`ECU_46`/`ECU_47` "base fuel table pulse"** | Pulse-type value, label unproven | See section 4C |
 | **Formula: total enrichment = (44/46 − 1) × 100** | Not a measure of trim or enrichment | The ratio is ~1.20 ± 0.06 and does not follow the trim or the coolant temperature |
 | **Formula: speed-density air mass using `ECU_3D` as MAP** | Invalid, there is no MAP input | See above |
+| **STFT sign: positive = fuel added** (assumed) | Probably the opposite: positive = fuel removed | After a rich O2 reading the trim rises (+5.5 %/V cyl 1, +4.1 %/V cyl 2, ±1.2); at idle, where O2 is leaner, the trims are −4.1 / −2.8. See section 7 |
 | **Polling at 8–10 Hz with ~15–20 ms per command** | Measured ~51–60 ms per command | See section 6 |
 | **Trailing `1` on commands to speed up replies** | Not used; not needed | See section 6 |
 
@@ -179,9 +182,12 @@ Notes on the pulse values (`44`–`49`):
 | Engine off, no `ATAT`, 7 PIDs/row | ~108 ms | 1.3 Hz row rate |
 | Engine off, `ATAT2`, 4 PIDs/row | ~100 ms | ~2.5 Hz |
 | Engine running (road) | ~51–60 ms | ~20 requests/s |
+| Road ride 30.11 (`ATAT2`, 4 PIDs/row) | median 52 ms, mean 86 ms | ~2.9 Hz. 17.5 % of requests take ~204 ms (the ELM default timeout), at every RPM, so this is adapter/link behavior, not the ECU |
 | Full 89-identifier scan | ~9.5 s per sweep | Channels are sampled seconds apart |
 
 Polling more channels does not shorten the per-request time. Throughput comes from sending **fewer requests per row**.
+
+The 30.11 raw log also shows one 2 s communication glitch (t ≈ 49–51 s): 24 of 9,422 requests (0.25 %) returned `STOPPED`, empty or shifted replies. It is harmless for the analysis: the parser keys on the PID echoed in each reply, so shifted replies still decode correctly and truncated ones are dropped. The notebook `hypermotard_afr_maps.ipynb` reports the bad-reply share for every raw log.
 
 ### Current logger design (`DucatiFastLoggerApp_test.py`)
 
@@ -208,15 +214,24 @@ $$\text{STFT (\%)} = \frac{\text{ECU\_59} - 40000}{400}$$
 
 The same formula applies to `ECU_5A` for cylinder 2.
 
+**Sign convention (30.11 ride, inferred from dynamics, not proven):** after a rich O2 reading the trim *rises*, and at idle (leaner O2) the trims are negative. With the usual convention a rich reading should lower the fuel correction, so a **positive trim most likely means fuel is being removed and a negative trim means fuel is being added**. When comparing with other tools, flip the sign (`FLIP_TRIM_SIGN = True` in the notebook shows "fuel added" as positive).
+
 ### AFR-related maps (RPM on y, TPS on x)
 
-A narrowband O2 sensor reports only rich or lean around stoichiometric. It does **not** give a numeric AFR, and at open loop (trim exactly 0 at higher load) it saturates on rich. Useful per-cell quantities:
+A narrowband O2 sensor reports only rich or lean around stoichiometric (high mV = rich, verified). It does **not** give a numeric AFR, and at open loop (trim exactly 0 at higher load) it saturates on rich. The notebook `hypermotard_afr_maps.ipynb` builds all of the following from a raw log. Useful per-cell quantities:
 1. Mean STFT1 and STFT2 (how much the ECU adds or removes).
 2. Fraction of fresh samples with O2 above 450 mV (rich). A well-controlled closed loop sits near 40–60 %.
 3. Mean `ECU_44` as a relative fuelling index (not milliseconds, not the trimmed pulse).
 4. Sample count per cell; mark cells open-loop when STFT is exactly 0.
 
 Use only freshly polled samples (from the raw file or via `SlowPID`). For a real numeric AFR a wideband sensor in the exhaust is required.
+
+**Results of the first ride (30.11, 13.5 min, TPS 11–60 %, RPM up to 5,771; cells hold 13–40 samples, so treat as indicative):**
+* Idle and light throttle (TPS 11–13 %, below 2,000 rpm): STFT1 −4.2 to −4.5, STFT2 −4.5 at 1.5–2k rpm (ECU adding ~4 % fuel, using the sign convention above).
+* Light cruise (TPS 13–14.5 %, 1.5–3.5k rpm): STFT1 −2.5 to −3.1 while STFT2 is near 0, so the two cylinders differ.
+* Mid throttle (TPS 14.5–16 %, 3.5–4.5k rpm): STFT1 +5.0, STFT2 +2.0 with 77–85 % rich readings (ECU removing fuel).
+* Open loop is more common at higher RPM and TPS.
+* Coverage above 30 % TPS is only ~35 cycles, so the upper map is still empty.
 
 Hypothesis (unverified): Marelli fuelling on Ducati may use manifold pressure at low throttle and an alpha-N (TPS × RPM) strategy at higher throttle. Since no MAP value is readable, treat the low-TPS cells (idle and light cruise) with care, as their behavior may differ from the rest of the map.
 
@@ -230,8 +245,14 @@ Baseline constants (not verified): $m_{\text{total}} \approx 278\ \text{kg}$ (bi
 
 ## 8. Open Questions
 
-* Direction of the O2 / trim relationship (rich should reduce the trim): to be checked in the next ride.
-* Do the O2 sensors flip in closed loop and stay rich at open loop?
+**Answered by the 30.11 ride**
+* O2 / trim relationship: own-cylinder pairing confirmed (57 ↔ 59, 58 ↔ 5A); the trim rises after rich readings, so the sign convention appears inverted (section 7).
+* The O2 sensors do switch in closed loop and read rich in open loop at higher load (77–89 % rich above 20 % TPS).
+
+**Still open**
+* Confirm the trim sign convention independently (for example against a wideband sensor or a known lean/rich change).
+* Fill the upper half of the map: a ride with firmer throttle and longer steady holds (within what is safe and legal).
+* Does `ATST14` remove the ~204 ms requests without increasing bad or empty replies?
 * What do `ECU_44`–`ECU_49` represent, and what is their true scale? A fuel-consumption comparison over rides with different load profiles would test proportionality.
 * What are `ECU_38`, `ECU_5B`/`ECU_5C`, `ECU_4F`/`ECU_50` and `ECU_40`–`ECU_43`?
 * Whether more identifiers appear in a different diagnostic session (not tested; changing sessions on an ECU should not be done blindly).
@@ -246,5 +267,6 @@ Baseline constants (not verified): $m_{\text{total}} \approx 278\ \text{kg}$ (bi
 | 29.11.2026 14:23 | Road drive, 22.5 min, 5,651 rows, rotating polling with `ATAT2` |
 | 29.11.2026 17:36 | Ride, 9.6 min, 2,095 rows, with raw request/reply log (9,476 frames) |
 | 29.11.2026 19:52 | Stationary probe: identifier census, OBD-II / UDS probes, staged capture |
+| 30.11.2026 08:15 | Ride, 13.5 min, 2,326 rows, raw log of 9,422 requests (O2 and trim study, first AFR maps) |
 
 Weather reference for baro checks: MeteoSwiss station Le Bouveret, 976 hPa (27.11) and 981.3 hPa (29.11), at 375 m; the bike was roughly 300 m higher.
