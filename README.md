@@ -30,3 +30,7 @@ hypermotard_fastlog_YYYYMMDD_HHMMSS.csv
 ## sample AFR visualized
 
 <img width="1289" height="470" alt="download" src="https://github.com/user-attachments/assets/fc2b9c26-b48e-4557-925b-59e0da3d6f32" />
+<img width="1548" height="587" alt="image" src="https://github.com/user-attachments/assets/d5eda755-492b-4a61-9c06-50f2fd0c1d04" />
+<img width="1427" height="647" alt="image" src="https://github.com/user-attachments/assets/6ac4aafd-7b3f-4933-9920-78ad2583ba6f" />
+
+
