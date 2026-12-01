@@ -2,7 +2,7 @@
 
 Technical reference for logging live engine telemetry from a **2013–2015 Ducati Hypermotard 821 (Magneti Marelli 7SM ECU)** using a Bluetooth **ELM327 v1.5** adapter on Android, macOS, or Windows.
 
-**Revision 30.11.2026 (update 3).** This version corrects the earlier PID map using six data sets and a stationary probe (details in section 9). Update 2 added the O2-sensor and trim findings from the first 30.11.2026 ride. Update 3 adds the second ride with `ATST14` (validated), the warm-engine pooled maps, an estimated base AFR, and the first analog-MAP candidate (sections 2, 4E, 6, 7 and 8). Several channels that were previously labelled as MAP, barometric pressure and battery voltage turned out to be something else; they are listed in section 5 so they are not re-introduced.
+**Revision 01.12.2026 (update 4).** This version corrects the earlier PID map using seven data sets, one of them a stationary probe (details in section 9). Update 2 added the O2-sensor and trim findings, update 3 the `ATST14` validation and the first analog-MAP candidate. **Update 4 closes the analog-MAP search (`ECU_7A` / `ECU_7B` rejected), records the accepted closed-loop fuelling map v1 from three pooled rides (section 7), and describes the notebook that now reads the logger's CSV files directly.**
 
 **Status tags used below**
 
@@ -145,25 +145,25 @@ Notes on the pulse values (`44`–`49`):
 | `ECU_40`–`ECU_43` | **TPS-derived index**, not air charge: smooth function of TPS (`log(PID40)` cross-validated R² 0.84 from TPS and RPM), weak dependence on RPM, engine-off value (67) lies on the running TPS curve | **Plausible** |
 | `ECU_38` | **Unreliable two-state value** (see section 5) | **Rejected** as barometer |
 | `ECU_5B`, `ECU_5C` | Pressure-like scale (86.0 engine off, clips at 100.0), **rises** with RPM (r 0.74) and speed (r 0.68) | **Unconfirmed** |
-| `ECU_7A`, `ECU_7B` | **Candidate for a raw analog (MAP-type) signal, unproven.** Both read 1128 at key-on and 516–772 running (ratio 0.53–0.57), with ~12 % scatter at idle. No dependence on TPS or RPM in the 27.11 scan (TPS 11–27 %, only five rows above 20 %) and uncorrelated with each other (r = −0.09). To be tested in a ride with a coast and a firm pull (see below) | **Unconfirmed** |
+| `ECU_7A`, `ECU_7B` | **Unknown flicker channels, not load-related** (tested as MAP candidates and rejected, 01.12.2026): bimodal around ~550 and ~710 with no memory between samples, median 613–643 in every regime, no dependence on TPS, RPM, speed or temperature; key-on 953 on 01.12 vs 1128 on 27.11 | **Rejected** as MAP |
 | `ECU_53`, `ECU_54` | 1350 engine off, 1400–1700 running | **Unconfirmed** |
 | `ECU_5D`, `ECU_5E`, `ECU_66` | 8-bit counters, 0–5 | **Unconfirmed** |
 | `ECU_77`, `ECU_78` | 8-bit, constant 5 | **Unconfirmed** |
 | `ECU_7E`, `ECU_7F`, `ECU_80`, `ECU_8C`, `ECU_8D` | 8-bit state values (`7E`: 8 → 4 after start, `80`: 1 → 4, `8C`/`8D`: 1–8, `7F`: spikes to 64–128) | **Unconfirmed** |
 | `ECU_81`, `ECU_83`–`ECU_92` | 8-bit flags and constants (e.g. `84` = 255, `90` = 100 with dips to 50, `91`/`92` = 0). Not polled in the live stationary capture, scan values only | **Unconfirmed** |
 
-**There is no confirmed MAP channel.** Nothing in the 89 identifiers has the expected MAP behavior (engine-off equal to ambient, far lower at idle, rising toward ambient with throttle, falling with RPM at fixed throttle).
+**There is no MAP channel in the readable identifiers.** Nothing in the 89 identifiers has the expected MAP behavior (engine-off equal to ambient, far lower at idle, rising toward ambient with throttle, falling with RPM at fixed throttle).
 
-### Test for an analog MAP signal (the ECU may digitize the sensor voltage and expose the raw ADC value)
+### Test for an analog MAP signal (completed 01.12.2026)
 
-Signature of a raw 5 V sensor channel, which any candidate must show:
+The ECU may digitize the MAP sensor voltage and expose the raw ADC value. A raw 5 V sensor channel would have to show:
 1. Two channels (one per cylinder) that read the same at key-on, equivalent to roughly 4.0–4.3 V (about 800–880 counts on a 10-bit ADC, 3,300–3,500 on 12-bit, 4,000–4,300 mV).
 2. A key-on value that follows the weather: 5 hPa is about 0.5 %, i.e. about 5 counts between days.
 3. About 35–60 % of the key-on value at idle, with large scatter from intake pulses.
 4. A rise toward the key-on value as the throttle opens, and a fall with RPM at a given throttle; lowest during engine braking, highest in a firm pull.
 5. Possible clipping at the typical rails: 0.25 V / 4.75 V = 51 / 972 counts (10-bit), 205 / 3,891 (12-bit) or 250 / 4,750 mV.
 
-Screen of the 61 16-bit channels in the 27.11 scan: no channel touches a rail value, and none fits all five signs. `ECU_3D` / `ECU_3F` have a key-on value (855) inside the ambient window but are throttle-sensor tracks (section 5); `ECU_5B` / `ECU_5C`, `ECU_38` and `ECU_40`–`ECU_43` read the same on different days and do not behave like MAP. `ECU_7A` / `ECU_7B` fit signs 1 and 3 but could not be tested for 2 and 4. **Test:** in the logger set `DIAG_PIDS = ("7A", "7B")` and `DIAG_EVERY = 1` and ride a longer route (oil above 80 °C) with an engine-braking coast and a firm pull, within what is safe and legal. If both stay flat or flicker regardless of throttle, drop them. The raw log keeps their values; the main CSV does not.
+**Result.** The 61 16-bit channels of the 27.11 scan show no rail values and none fits all five signs. The only pair with the right key-on-to-running step, `ECU_7A` / `ECU_7B`, was logged in a dedicated ride (01.12.2026, 1,639 samples each, RPM up to 7,342, TPS up to 74 %, oil 3 → 86 °C) and fails signs 2 and 4: the median is 628 at idle, 613 in coast, 643 while accelerating and 618 above 45 % TPS; correlation with TPS is 0.00 / −0.03 and with RPM −0.09 / −0.03; oil temperature has no effect; the key-on value was 953 against 1128 on 27.11. `ECU_3D` / `ECU_3F` (key-on 855) are throttle-sensor tracks, and `ECU_5B` / `ECU_5C`, `ECU_38` and `ECU_40`–`ECU_43` read the same on different days and do not behave like MAP. **No MAP-type signal is exposed in service `0x21`**; the ECU may simply not publish the raw ADC value. Reading other services or ECU memory is not recommended without documentation.
 
 ---
 
@@ -180,6 +180,7 @@ Screen of the 61 16-bit channels in the 27.11 scan: no channel touches a rail va
 | **Formula: total enrichment = (44/46 − 1) × 100** | Not a measure of trim or enrichment | The ratio is ~1.20 ± 0.06 and does not follow the trim or the coolant temperature |
 | **Formula: speed-density air mass using `ECU_3D` as MAP** | Invalid, there is no MAP input | See above |
 | **STFT sign: positive = fuel added** (assumed) | Probably the opposite: positive = fuel removed | After a rich O2 reading the trim rises (+5.5 %/V cyl 1, +4.1 %/V cyl 2, ±1.2); at idle, where O2 is leaner, the trims are −4.1 / −2.8. See section 7 |
+| **`ECU_7A` / `ECU_7B` as a raw MAP-voltage pair** | Unrelated flicker channels | No dependence on throttle, RPM, speed or temperature over a ride with coast and pulls; key-on value differs by 175 counts between days (section 4E) |
 | **Polling at 8–10 Hz with ~15–20 ms per command** | Measured ~51–60 ms per command | See section 6 |
 | **Trailing `1` on commands to speed up replies** | Not used; not needed | See section 6 |
 
@@ -196,6 +197,7 @@ Screen of the 61 16-bit channels in the 27.11 scan: no channel touches a rail va
 | Engine running (road) | ~51–60 ms | ~20 requests/s |
 | Road ride 30.11 08:15 (`ATAT2`, default timeout, 4 PIDs/row) | median 52 ms, mean 86 ms | ~2.9 Hz. 17.5 % of requests take ~204 ms (the ELM default timeout), at every RPM, so this is adapter/link behavior, not the ECU |
 | Road ride 30.11 17:32 (`ATAT2` + `ATST14`, 4 PIDs/row) | median 52 ms, mean 60 ms | **4.69 Hz.** 2.0 % of requests over 150 ms, 0 bad replies in 15,314 |
+| Road ride 01.12 08:07 (`ATAT2` + `ATST14`, 5 PIDs/row incl. one diagnostic PID) | median 53 ms, mean 66 ms | 3.0 Hz (five requests per row). 5.9 % of requests over 150 ms, 0 bad replies in 16,554 |
 | Full 89-identifier scan | ~9.5 s per sweep | Channels are sampled seconds apart |
 
 Polling more channels does not shorten the per-request time. Throughput comes from sending **fewer requests per row**.
@@ -212,6 +214,8 @@ The 30.11 raw log also shows one 2 s communication glitch (t ≈ 49–51 s): 24 
 6. **Raw log:** every request and reply is also written to `<name>_raw.csv` (`Time_s`, `Cycle`, `Cmd`, `Reply`). Use it for fresh-sample analysis and to check frame lengths.
 7. **Freshness:** the main CSV repeats held values. The `SlowPID` column names the channel that was polled on that row; only use a slow channel's value on rows where it matches (e.g. `STFT1_pct` when `SlowPID == "59"`). Filter `Baro38_mbar` to values above 500 if you use it at all.
 
+8. **Diagnostic PIDs:** `DIAG_PIDS` (empty by default) and `DIAG_EVERY` poll extra channels into the raw log only. Each added PID per row costs about one request (~0.06 s). Leave it empty for normal AFR logging.
+
 ### Android (Pydroid 3 or APK) implementation notes
 * **RFCOMM connection:** `device.createInsecureRfcommSocketToServiceRecord(UUID)` with a reflection fallback to `device.createRfcommSocket(1)` for older stacks.
 * **Prevent sleep throttling:** `WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON` in `on_start()`, and exempt the app from battery optimization.
@@ -227,7 +231,7 @@ $$\text{STFT (\%)} = \frac{\text{ECU\_59} - 40000}{400}$$
 
 The same formula applies to `ECU_5A` for cylinder 2.
 
-**Sign convention (two rides, inferred from dynamics, not proven):** after a rich O2 reading the trim *rises* (+3.9 to +5.5 %/V, ±0.8–1.2, in both rides; pooled own-cylinder correlation 0.42 / 0.40 vs 0.25 / 0.19 for the cross pairing), and at idle (leaner O2) the trims are negative. With the usual convention a rich reading should lower the fuel correction, so a **positive trim most likely means fuel is being removed and a negative trim means fuel is being added**. When comparing with other tools, flip the sign (`FLIP_TRIM_SIGN = True` in the notebook shows "fuel added" as positive).
+**Sign convention (three rides, inferred from dynamics, not proven):** after a rich O2 reading the trim *rises* (+4.7 and +4.0 %/V, ±0.6, pooled; own-cylinder correlation 0.41 / 0.37 vs 0.22 / 0.21 for the cross pairing), and at idle (leaner O2) the trims are negative. With the usual convention a rich reading should lower the fuel correction, so a **positive trim most likely means fuel is being removed and a negative trim means fuel is being added**. When comparing with other tools, flip the sign (`FLIP_TRIM_SIGN = True` in the notebook shows "fuel added" as positive).
 
 ### AFR-related maps (RPM on y, TPS on x)
 
@@ -239,39 +243,53 @@ A narrowband O2 sensor reports only rich or lean around stoichiometric (high mV 
 
 Use only freshly polled samples (from the raw file or via `SlowPID`). For a real numeric AFR a wideband sensor in the exhaust is required.
 
-**Engine temperature matters.** Both rides were mostly warm-up (oil 7–12 → 73–79 °C, 6–8 min below 60 °C). In the first ride the closed-loop idle trim moved from −3.6 % (below 40 °C) to −1.8 % (40–60 °C) and −0.6 % (60–80 °C), and the open-loop share fell from 49 % to 12 %. Cells that looked large in the cold ride (+5.0 % at 3.5–4.5k rpm, TPS 14.5–16 %) disappear when only warm samples are used. Use only samples with the engine temperature (`ECU_34`) at or above 60 °C, ideally above 80 °C (`MIN_OIL_C` in the notebook).
+**Engine temperature matters.** The first two rides were mostly warm-up (oil 7–12 → 73–79 °C, 6–8 min below 60 °C). In the first ride the closed-loop idle trim moved from −3.6 % (below 40 °C) to −1.8 % (40–60 °C) and −0.6 % (60–80 °C), and the open-loop share fell from 49 % to 12 %. Cells that looked large in the cold ride (+5.0 % at 3.5–4.5k rpm, TPS 14.5–16 %) disappear when only warm samples are used. Use only samples with the engine temperature (`ECU_34`) at or above 60 °C, ideally above 80 °C (`MIN_OIL_C` in the notebook).
 
-**Estimated base AFR in closed-loop cells.** In closed loop the ECU steers the mixture to stoichiometric, so the trim is the correction the base map needs in that cell:
+### Accepted closed-loop fuelling map (v1, 01.12.2026)
+
+**Data:** three rides pooled (30.11 08:15, 30.11 17:32, 01.12 08:07), 46.9 min, 41,290 requests of which 24 were bad (0.06 %), engine temperature at or above 60 °C: 4,907 warm cycles of 9,380. Fresh samples only (raw log).
+
+**Method.** In closed loop the ECU steers the mixture to stoichiometric, so the trim is the correction the base map needs in that cell:
 
 $$\text{AFR}_{\text{base}} \approx \text{AFR}_{\text{stoich}} \times \left(1 - \frac{\text{STFT}}{100}\right)$$
 
-with `AFR_stoich` = 14.7 for gasoline (about 14.1 for E10) and positive STFT = fuel removed. It is valid only where the trim is not exactly 0, ignores any hidden long-term (learned) correction, and each cell is good to roughly ±0.1 AFR. The first estimate (2 rides pooled, engine temperature ≥ 60 °C, 2,884 cycles, 28.7 min in total, cells with at least 6 samples):
+with `AFR_stoich` = 14.7 for gasoline (about 14.1 for E10) and positive STFT = fuel removed. It is valid only where the trim is not exactly 0, ignores any hidden long-term (learned) correction, and each cell is good to roughly ±0.1 AFR.
+
+**Estimated base AFR** (cells with at least 6 samples; TPS % across, RPM down):
 
 | RPM \ TPS % | 11–13 | 13–14.5 | 14.5–16 | 16–20 | 20–30 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Cylinder 1** | | | | | |
-| below 1.5k | 15.1 | 15.2 | – | – | – |
+| below 1.5k | 15.0 | 15.4 | – | – | – |
 | 1.5–2k | 15.2 | 15.3 | – | – | – |
-| 2–2.5k | 14.6 | 14.8 | – | – | – |
-| 2.5–3k | – | 14.8 | 14.8 | – | – |
-| 3–3.5k | – | 15.0 | 14.8 | – | – |
-| 3.5–4.5k | – | 14.7 | 14.6 | 14.4 | – |
+| 2–2.5k | 14.8 | 15.0 | 14.9 | – | – |
+| 2.5–3k | – | 14.9 | 14.8 | – | – |
+| 3–3.5k | – | 15.0 | 14.9 | – | – |
+| 3.5–4.5k | – | 14.6 | 14.6 | 14.4 | – |
 | above 4.5k | – | – | 14.6 | 14.6 | 14.5 |
 | **Cylinder 2** | | | | | |
-| below 1.5k | 14.8 | – | – | – | – |
-| 1.5–2k | 15.1 | 14.9 | – | – | – |
-| 2–2.5k | 14.3 | 14.7 | – | – | – |
-| 2.5–3k | – | 14.8 | 14.6 | – | – |
-| 3–3.5k | – | 14.6 | 14.5 | – | – |
-| 3.5–4.5k | – | 14.7 | 14.6 | 14.5 | – |
+| below 1.5k | 14.8 | 14.8 | – | – | – |
+| 1.5–2k | 15.0 | 15.0 | – | – | – |
+| 2–2.5k | 14.6 | 14.8 | – | – | – |
+| 2.5–3k | – | 14.8 | 14.7 | – | – |
+| 3–3.5k | – | 14.5 | 14.5 | – | – |
+| 3.5–4.5k | – | 14.7 | 14.7 | 14.5 | – |
 | above 4.5k | – | – | 14.5 | 14.4 | – |
 
-* Cells with |z| > 2.5 and n ≥ 10: STFT1 −2.6 (below 1.5k, TPS 11–13 %), −3.3 (1.5–2k, 11–13 %), −4.4 (1.5–2k, 13–14.5 %), −2.1 (3–3.5k, 13–14.5 %), +2.2 (3.5–4.5k, 16–20 %); STFT2 −2.8 (1.5–2k, 11–13 %), +2.4 (2–2.5k, 11–13 %), +2.0 (above 4.5k, 16–20 %).
-* At idle and light throttle up to 2k rpm the base map is about 3–4 % lean (the ECU adds fuel); the mid map is near stoichiometric; at 3.5k rpm and above with TPS 16–20 % it is about 2 % rich.
-* **What cannot be derived:** open-loop cells (trim exactly 0), which are 23 % of samples and most cells above 20 % TPS (42–89 % open loop in the warm cells). There the O2 reads rich (92–95 % above 20 % TPS) but a narrowband sensor cannot say how rich. A wideband sensor is required for full-load AFR.
-* Coverage above 20 % TPS is thin: about 200 warm cycles over both rides, i.e. roughly 35 fresh samples per slow channel spread over many cells, so almost no cell reaches the 6-sample limit.
+**Mean closed-loop trim (ECU sign, %), cylinder 1:** −2.0 / −4.8 (below 1.5k, TPS 11–13 / 13–14.5 %), −3.1 / −3.9 (1.5–2k), −0.5 / −1.8 / −1.5 (2–2.5k), −1.2 / −0.7 (2.5–3k), −2.2 / −1.1 (3–3.5k), +0.5 / +0.9 / +1.9 (3.5–4.5k), +0.9 / +0.8 / +1.4 (above 4.5k, TPS 14.5–30 %).
 
-The notebook `hypermotard_afr_maps.ipynb` pools several raw logs (`RAW_PATHS`), applies the engine-temperature filter, and produces the maps, this base-AFR estimate and the sensor and timing checks.
+**Findings**
+* **Idle and light throttle up to 2k rpm (TPS 11–14.5 %):** trims −2.0 to −4.8 % (z up to −7), so the base map is about 3–5 % lean and the ECU adds fuel.
+* **2–3.5k rpm:** −0.5 to −2.2 %, base AFR 14.5–15.0.
+* **3.5k rpm and above:** +0.5 to +1.9 % (not significant in single cells), base AFR 14.4–14.6, about 1–2 % rich.
+* **Cells with |z| > 2.5 and n ≥ 10:** STFT1 −2.0, −3.1, −3.9, −1.8, −1.2 and −2.2; STFT2 −2.1, −2.1, −1.0, +1.25 (3–3.5k, TPS 13–14.5 %) and +2.0 (above 4.5k, TPS 16–20 %).
+* **Cylinder 2 runs about 0.2–0.4 AFR richer than cylinder 1** in most cells (at 3–3.5k rpm 14.5 against 15.0).
+* **Ride to ride:** rides 2 and 3 agree within about 0.4 % in the cells with enough samples; ride 1 differs in two cells (+1.6 against −3.0 at 2–2.5k rpm, TPS 13–14.5 %), probably from incomplete warm-up.
+* **O2 checks (all rides):** coast 10–12 % rich, acceleration 95–98 %, TPS above 20 % 91–93 %; open loop on 24 % of samples overall.
+
+**Limits.** The closed-loop region ends around 20 % TPS. The open-loop share is 17 % at TPS 11–13 %, 29 % at 13–14.5 %, 4 % at 14.5–16 %, 27 % at 16–20 %, **73 % at 20–30 % and 100 % above 30 % (8 samples)**, and 27–43 % above 2,500 rpm. There the O2 reads rich (86 % at TPS 16–20 %, 90 % at 20–30 %, 100 % above 30 %) but a narrowband sensor cannot say how rich, so the map above about 20 % TPS needs a wideband sensor. Further rides with the current setup would not fill it. The sign convention is inferred, not proven.
+
+**Reproducing it.** The notebook `hypermotard_afr_maps.ipynb` reads the logger's own files: set `LOG_PATHS` to one or several `hypermotard_fastlog_<timestamp>.csv` (or leave it empty to use the newest). If the matching `_raw.csv` is next to it, it is used (one timestamped row per real reply, plus link-quality checks); otherwise the main CSV is used and each slow channel counts only on the row where `SlowPID` names it, so repeated held values are not over-weighted. Both sources gave identical maps for the three rides above. Settings: `MIN_OIL_C`, `STOICH_AFR`, `TRIM_POSITIVE_REMOVES_FUEL`, `FLIP_TRIM_SIGN`, bin edges and `MIN_SAMPLES`. It writes `<name>_maps.png` and `<name>_base_afr.png`.
 
 Hypothesis (unverified): Marelli fuelling on Ducati may use manifold pressure at low throttle and an alpha-N (TPS × RPM) strategy at higher throttle. Since no MAP value is readable, treat the low-TPS cells (idle and light cruise) with care, as their behavior may differ from the rest of the map.
 
@@ -286,22 +304,24 @@ Baseline constants (not verified): $m_{\text{total}} \approx 278\ \text{kg}$ (bi
 ## 8. Open Questions
 
 **Answered**
-* O2 / trim relationship: own-cylinder pairing confirmed in two rides (57 ↔ 59, 58 ↔ 5A); the trim rises after rich readings, so the sign convention appears inverted (section 7).
-* The O2 sensors switch in closed loop and read rich in open loop at higher load (92–95 % rich above 20 % TPS).
+* O2 / trim relationship: own-cylinder pairing confirmed in three rides (57 ↔ 59, 58 ↔ 5A); the trim rises after rich readings, so the sign convention appears inverted (section 7).
+* The O2 sensors switch in closed loop and read rich in open loop at higher load.
 * `ATST14` removes the ~204 ms requests without increasing bad replies (section 2).
-* Cold-engine trims differ strongly from warm ones; maps must be built from warm samples (section 7).
+* Cold-engine trims differ strongly from warm ones; maps use warm samples only (section 7).
+* No analog MAP signal is readable: `ECU_7A` / `ECU_7B` were tested and rejected (section 4E).
+* The closed-loop map v1 is accepted (section 7).
 
-**Still open**
+**Still open (none blocking)**
 * Confirm the trim sign convention independently (for example against a wideband sensor or a known lean/rich change).
-* Fill the upper half of the map: a longer ride (oil above 80 °C) with firmer throttle and steady holds, within what is safe and legal. Cells above 20 % TPS are nearly empty.
-* Test `ECU_7A` / `ECU_7B` as a raw analog MAP-type signal (section 4E).
+* The map above about 20 % TPS needs a wideband sensor (the ECU is open loop there).
 * What do `ECU_44`–`ECU_49` represent, and what is their true scale? A fuel-consumption comparison over rides with different load profiles would test proportionality.
-* What are `ECU_38`, `ECU_5B`/`ECU_5C`, `ECU_4F`/`ECU_50` and `ECU_40`–`ECU_43`?
+* What are `ECU_38`, `ECU_5B`/`ECU_5C`, `ECU_4F`/`ECU_50`, `ECU_7A`/`ECU_7B` and `ECU_40`–`ECU_43`?
+* Optional: log intake air temperature (`ECU_32`) to see whether it explains the ride-to-ride differences.
 * Whether more identifiers appear in a different diagnostic session (not tested; changing sessions on an ECU should not be done blindly).
 
 ---
 
-## 9. Evidence Used for This Revision
+## 9. Evidence Used
 
 | Date | Data set |
 | :--- | :--- |
@@ -311,5 +331,6 @@ Baseline constants (not verified): $m_{\text{total}} \approx 278\ \text{kg}$ (bi
 | 29.11.2026 19:52 | Stationary probe: identifier census, OBD-II / UDS probes, staged capture |
 | 30.11.2026 08:15 | Ride, 13.5 min, 2,326 rows, raw log of 9,422 requests (O2 and trim study, first AFR maps) |
 | 30.11.2026 17:32 | Ride, 15.3 min, 3,781 cycles, raw log of 15,314 requests with `ATST14`, 0 bad replies (warm-engine maps, base AFR estimate) |
+| 01.12.2026 08:07 | Ride, 18.2 min, 3,278 rows, raw log of 16,554 requests with `ATST14`, 0 bad replies, `ECU_7A` / `ECU_7B` diagnostic polling (RPM to 7,342, TPS to 74 %) |
 
 Weather reference for baro checks: MeteoSwiss station Le Bouveret, 976 hPa (27.11) and 981.3 hPa (29.11), at 375 m; the bike was roughly 300 m higher.
