@@ -1,6 +1,6 @@
 # Hypermotard 821 ECU/BBS Logger
 
-This small project logs ECU and BBS data from a Ducati Hypermotard 821.
+This small project logs ECU and BBS data from a Ducati Hypermotard 821 (which should be identical for a Hypermotard 939).
 
 ## Prerequisites
 
