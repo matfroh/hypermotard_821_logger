@@ -9,7 +9,7 @@ from datetime import datetime
 from jnius import autoclass
 from kivy.app import App
 from kivy.clock import Clock
-from kivy.graphics import Color, Ellipse, Line, PopMatrix, PushMatrix, Rotate
+from kivy.graphics import Color, Ellipse, Line, PopMatrix, PushMatrix, Rectangle, Rotate
 from kivy.properties import NumericProperty, StringProperty
 from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.label import Label
@@ -43,7 +43,7 @@ LOG_RAW = True
 
 
 class TempIconWidget(Widget):
-    """Vectorial engine/oil temperature icon (thermometer + waves), no image file."""
+    """Vectorial engine/oil temperature icon (thin lines, no image file)."""
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -58,18 +58,20 @@ class TempIconWidget(Widget):
         w, h = self.width, self.height
         cx = x0 + w * 0.42
 
-        stem_bottom = y0 + h * 0.44
+        stem_bottom = y0 + h * 0.45
         stem_top = y0 + h * 0.88
-        bulb_r = min(w, h) * 0.12
-        bulb_y = y0 + h * 0.36
+        bulb_r = min(w, h) * 0.11
+        bulb_y = y0 + h * 0.37
 
         wave_y1 = y0 + h * 0.16
         wave_y2 = y0 + h * 0.06
-        amp = h * 0.035
+        amp = h * 0.03
 
         with self.canvas:
             Color(0.9, 0.92, 0.95, 1.0)
-            lw = max(1.5, min(w, h) * 0.08)
+            # Much thinner lines than before
+            lw = max(1.0, min(w, h) * 0.035)
+            thin_lw = max(1.0, lw * 0.75)
 
             # Vertical thermometer stem
             Line(points=[cx, stem_bottom, cx, stem_top], width=lw)
@@ -77,7 +79,7 @@ class TempIconWidget(Widget):
             # Scale ticks on stem
             for frac in (0.58, 0.70, 0.82):
                 ty = y0 + h * frac
-                Line(points=[cx, ty, cx + w * 0.10, ty], width=max(1.0, lw * 0.8))
+                Line(points=[cx, ty, cx + w * 0.09, ty], width=thin_lw)
 
             # Bulb outline
             Line(circle=(cx, bulb_y, bulb_r), width=lw)
@@ -93,12 +95,12 @@ class TempIconWidget(Widget):
                         x0 + w * 0.76, wy - amp,
                         x0 + w * 0.88, wy,
                     ],
-                    width=max(1.2, lw * 0.85),
+                    width=thin_lw,
                 )
 
 
 class RpmGaugeWidget(Widget):
-    """Vectorial tachometer (1..12), red RPM marker, orange flash >= 9, and N / 1..6 gear."""
+    """Vectorial tachometer (1 at 6:00 -> 12 at 3:00), red RPM marker, orange flash >= 9, italic gear."""
 
     rpm_x1000 = NumericProperty(0.0)
     gear = StringProperty("N")  # "N" (green) or "1".."6" (white)
@@ -112,11 +114,18 @@ class RpmGaugeWidget(Widget):
             halign="center",
             valign="middle",
             bold=True,
+            italic=False,
         )
         self.add_widget(self._gear_label)
 
         for n in range(1, 13):
-            lbl = Label(text=str(n), bold=True, halign="center", valign="middle")
+            lbl = Label(
+                text=str(n),
+                bold=True,
+                italic=True,
+                halign="center",
+                valign="middle",
+            )
             self._tick_labels.append((n, lbl))
             self.add_widget(lbl)
 
@@ -137,11 +146,36 @@ class RpmGaugeWidget(Widget):
                 self.flash_orange = 0
 
     def _rpm_to_angle_deg(self, val):
-        """Map 0..12 (x1000) to standard trig degrees (0=right, 90=top)."""
+        """
+        Map RPM (x1000) in standard trig degrees (0=right/3:00, 90=top/12:00, -90=bottom/6:00):
+        1 is at 6:00 (-90 deg), going clockwise through 9:00 (180 deg) and 12:00 (90 deg)
+        to 12 at 3:00 (0 deg). Values < 1 extend slightly counter-clockwise below 6:00.
+        """
         clamped = max(0.0, min(12.0, float(val)))
-        start_deg = -45.0
-        sweep_deg = 255.0
-        return start_deg - (clamped / 12.0) * sweep_deg
+        # 1 -> -90 deg, 12 -> 0 deg clockwise:
+        # Clockwise from -90 deg to 0 deg is 270 deg (9:00 = -180/180, 12:00 = 90)
+        # Specifically: at 1 -> -90; at 4 -> -180; at 7 -> 90; at 10 -> 0; at 12 -> -90?
+        # Wait: 6:00 is -90 deg. Clockwise to 3:00 (0 deg) is +270 deg in standard trig angles!
+        # Let's verify:
+        #   -90 + 0 = -90 (6:00)
+        #   -90 + 90 = 0 (3:00) -> if 11 ticks from 1 to 12:
+        #   step per unit (1 -> 12 is 11 intervals) = 270 / 11 = 24.545 deg clockwise:
+        #   1  -> -90.0 deg (6:00)
+        #   12 -> -90.0 + 11 * (270.0 / 11.0) = +180.0 deg (9:00).
+        # Let's check exact clockwise from -90 deg (6:00) to 0 deg (3:00):
+        # Going clockwise from 6:00 (-90) -> 9:00 (180) -> 12:00 (90) -> 3:00 (0) is 270 deg total.
+        # Formula in trig degrees: angle = -90.0 + ((clamped - 1.0) / 11.0) * 270.0
+        # Let's test values:
+        #   val = 1.0  -> -90 deg (6:00, bottom)
+        #   val = 4.75 -> -90 + (3.75/11)*270 = +2.045 deg... wait: -90 + 92.045 = +2.045 deg?
+        # Careful: in math coordinates (x = cos(a), y = sin(a)):
+        #   a = -90 deg -> (0, -1) = 6:00 (bottom)
+        #   a = -180 deg (or +180 deg) -> (-1, 0) = 9:00 (left)
+        #   a = +90 deg -> (0, 1) = 12:00 (top)
+        #   a = 0 deg -> (1, 0) = 3:00 (right)
+        # Moving CLOCKWISE from 6:00 (-90 deg) to 3:00 (0 deg) DECREASES the angle:
+        #   -90 -> -180 (-90 deg) -> -270 (+90 deg) -> -360 (0 deg): total change = -270 deg!
+        return -90.0 - ((clamped - 1.0) / 11.0) * 270.0
 
     def _arc_points(self, cx, cy, r, start_rpm, end_rpm, segments=24):
         pts = []
@@ -164,7 +198,7 @@ class RpmGaugeWidget(Widget):
         inner_r = radius * 0.84
         num_r = radius * 0.67
 
-        # Gear label ("N" in green, "1"-"6" in white)
+        # Gear label ("N" in green, "1"-"6" in white), always italic
         g = str(self.gear).strip().upper() if self.gear else "N"
         if g in ("1", "2", "3", "4", "5", "6"):
             self._gear_label.text = g
@@ -173,17 +207,19 @@ class RpmGaugeWidget(Widget):
             self._gear_label.text = "N"
             self._gear_label.color = (0.15, 0.85, 0.25, 1)
 
+        self._gear_label.italic = False
         self._gear_label.font_size = radius * 0.52
         self._gear_label.size = (radius * 0.9, radius * 0.9)
         self._gear_label.pos = (cx - radius * 0.45, cy - radius * 0.45)
 
-        # Number labels 1..12
+        # Number labels 1..12 (25% bigger + italic)
         for n, lbl in self._tick_labels:
             ang = math.radians(self._rpm_to_angle_deg(n))
             lx = cx + math.cos(ang) * num_r
             ly = cy + math.sin(ang) * num_r
-            lbl.font_size = max(12, radius * 0.14)
-            lbl.size = (radius * 0.28, radius * 0.28)
+            lbl.italic = True
+            lbl.font_size = max(15, radius * 0.14 * 1.25)
+            lbl.size = (radius * 0.32, radius * 0.32)
             lbl.pos = (lx - lbl.width / 2.0, ly - lbl.height / 2.0)
             lbl.color = (1, 0.25, 0.2, 1) if n >= 10 else (0.95, 0.95, 0.95, 1)
 
@@ -205,10 +241,10 @@ class RpmGaugeWidget(Widget):
                 width=max(3.0, radius * 0.03),
             )
 
-            # Fixed graduation ticks (0 to 12, every 0.5)
-            steps = 24
+            # Fixed graduation ticks (1 to 12, every 0.5)
+            steps = 22
             for i in range(steps + 1):
-                val = i * 0.5
+                val = 1.0 + i * 0.5
                 ang = math.radians(self._rpm_to_angle_deg(val))
                 is_major = (i % 2 == 0)
                 t_start = radius * (0.85 if is_major else 0.90)
@@ -250,14 +286,15 @@ class RpmGaugeWidget(Widget):
 
 
 class DashboardRoot(FloatLayout):
-    """Layout with left speed/placeholders, vector temp icon, right RPM gauge, and bottom-left log."""
+    """Full-black dashboard layout with left speed, bottom-right oil temp, right RPM gauge, and bottom-left log."""
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
+        # Pure black full-screen background (no grey oval)
         with self.canvas.before:
-            Color(0.05, 0.05, 0.06, 1.0)
-            self._bg = Ellipse(pos=self.pos, size=self.size)
+            Color(0.0, 0.0, 0.0, 1.0)
+            self._bg = Rectangle(pos=self.pos, size=self.size)
         self.bind(pos=self._sync_bg, size=self._sync_bg)
 
         # Top-left placeholder
@@ -273,13 +310,13 @@ class DashboardRoot(FloatLayout):
         self.placeholder_top.bind(size=self._sync_text_size)
         self.add_widget(self.placeholder_top)
 
-        # Speed value (0 in km/h)
+        # Speed value (double size: 144sp) in km/h
         self.speed_label = Label(
             text="0",
-            font_size="72sp",
+            font_size="144sp",
             bold=True,
             color=(1, 1, 1, 1),
-            size_hint=(0.28, 0.30),
+            size_hint=(0.30, 0.38),
             pos_hint={"x": 0.06, "center_y": 0.56},
             halign="right",
             valign="middle",
@@ -289,35 +326,16 @@ class DashboardRoot(FloatLayout):
 
         self.unit_label = Label(
             text="km/h",
-            font_size="18sp",
+            font_size="20sp",
             bold=True,
             color=(0.75, 0.78, 0.82, 1),
             size_hint=(0.14, 0.15),
-            pos_hint={"x": 0.35, "center_y": 0.52},
+            pos_hint={"x": 0.37, "center_y": 0.50},
             halign="left",
             valign="middle",
         )
         self.unit_label.bind(size=self._sync_text_size)
         self.add_widget(self.unit_label)
-
-        # Vector temperature icon + value placeholder
-        self.temp_icon = TempIconWidget(
-            size_hint=(0.055, 0.12),
-            pos_hint={"x": 0.06, "y": 0.31},
-        )
-        self.add_widget(self.temp_icon)
-
-        self.temp_value_label = Label(
-            text="-- °C",
-            font_size="14sp",
-            color=(0.85, 0.88, 0.92, 1),
-            size_hint=(0.14, 0.12),
-            pos_hint={"x": 0.12, "y": 0.31},
-            halign="left",
-            valign="middle",
-        )
-        self.temp_value_label.bind(size=self._sync_text_size)
-        self.add_widget(self.temp_value_label)
 
         # Small bottom-left status / remaining logger readout
         self.status_label = Label(
@@ -334,10 +352,30 @@ class DashboardRoot(FloatLayout):
 
         # Right vectorial RPM gauge (padded inward for S7 Edge curved right edge)
         self.rpm_gauge = RpmGaugeWidget(
-            size_hint=(0.46, 0.88),
-            pos_hint={"right": 0.94, "center_y": 0.5},
+            size_hint=(0.46, 0.82),
+            pos_hint={"right": 0.94, "center_y": 0.50},
         )
         self.add_widget(self.rpm_gauge)
+
+        # Bottom-right oil temperature symbol (smaller, thinner lines) + value (doubled size: 28sp)
+        self.temp_icon = TempIconWidget(
+            size_hint=(0.042, 0.095),
+            pos_hint={"right": 0.80, "y": 0.03},
+        )
+        self.add_widget(self.temp_icon)
+
+        self.temp_value_label = Label(
+            text="-- °C",
+            font_size="28sp",
+            bold=True,
+            color=(0.9, 0.92, 0.95, 1),
+            size_hint=(0.15, 0.11),
+            pos_hint={"right": 0.94, "y": 0.025},
+            halign="left",
+            valign="middle",
+        )
+        self.temp_value_label.bind(size=self._sync_text_size)
+        self.add_widget(self.temp_value_label)
 
     def _sync_bg(self, *_args):
         self._bg.pos = self.pos
