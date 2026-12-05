@@ -58,7 +58,7 @@ On Android 12 or newer, also allow Nearby devices (Bluetooth).
 Pair your OBD adapter in Android's Bluetooth settings before starting the app.
 
 4. Run
-Open 007_ducati_turn_by_turn_dashboard.py in Pydroid 3 and press the yellow ▶ button.
+Open ducati_turn_by_turn_dashboard.py in Pydroid 3 and press the yellow ▶ button.
 
 5. First launch checklist
 
