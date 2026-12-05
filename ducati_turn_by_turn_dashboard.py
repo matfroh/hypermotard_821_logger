@@ -89,7 +89,11 @@ def now_ms_str():
 
 
 def calculate_gear(rpm_raw, spd_raw, clutch_val, neutral_val):
-    """Return '-' when clutch active, 'N' when neutral, or '1'..'6' from speed/(rpm/1000)."""
+    """Return '-' when clutch pulled (PID 89 = 1), 'N' when neutral (PID 81 = 0),
+    or '1'..'6' from speed/(rpm/1000).
+
+    Note: on this ECU PID 81 reads 1 when a gear is engaged and 0 in neutral.
+    """
     try:
         if clutch_val not in ("", None) and int(float(clutch_val)) == 1:
             return "-"
@@ -97,7 +101,7 @@ def calculate_gear(rpm_raw, spd_raw, clutch_val, neutral_val):
         pass
 
     try:
-        if neutral_val not in ("", None) and int(float(neutral_val)) != 0:
+        if neutral_val not in ("", None) and int(float(neutral_val)) == 0:
             return "N"
     except (ValueError, TypeError):
         pass
@@ -1946,9 +1950,18 @@ class DucatiFastLoggerApp(App):
         return buf.decode("ascii", errors="ignore").replace(" ", "").replace("\r", "\n")
 
     def extract_all_pids(self, raw_blob, store):
-        for pid_hex, val_hex in re.findall(r"61([0-9A-Fa-f]{2})([0-9A-Fa-f]{4})", raw_blob):
+        """Parse '<len>61<PID><data...>' lines. Data can be 1 byte (PID 81/89)
+        or 2 bytes (RPM, speed, ...); the length byte tells us which."""
+        for line in re.split(r"[\r\n>|]+", raw_blob):
+            m = re.match(r"^([0-9A-Fa-f]{2})61([0-9A-Fa-f]{2})([0-9A-Fa-f]+)$", line.strip())
+            if not m:
+                continue
             try:
-                store[pid_hex.upper()] = int(val_hex, 16)
+                data_bytes = int(m.group(1), 16) - 2  # minus service (61) and PID bytes
+                data_hex = m.group(3)
+                if data_bytes > 0 and len(data_hex) >= data_bytes * 2:
+                    data_hex = data_hex[: data_bytes * 2]
+                store[m.group(2).upper()] = int(data_hex, 16)
             except ValueError:
                 pass
 
