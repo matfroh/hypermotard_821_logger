@@ -1322,20 +1322,14 @@ class DashboardRoot(FloatLayout):
         )
         self.dest_input.bind(text=self._on_search_text, on_text_validate=self._on_search_enter)
 
-        side_btns = BoxLayout(
+        # Only the red "End" button remains; the column is collapsed (width 0)
+        # until a destination is chosen, so the input gets the full row.
+        self.side_btns = BoxLayout(
             orientation="vertical",
-            spacing=6,
             size_hint=(None, 1),
-            width=104,
+            width=0,
         )
-        self.clear_btn = Button(
-            text="✕",
-            font_size="40sp",
-            bold=True,
-            background_color=(0.15, 0.21, 0.30, 0.96),
-            color=(0.90, 0.94, 0.99, 1),
-        )
-        self.clear_btn.bind(on_release=self._on_clear_clicked)
+        side_btns = self.side_btns
 
         self.end_route_btn = Button(
             text="End",
@@ -1348,7 +1342,6 @@ class DashboardRoot(FloatLayout):
         )
         self.end_route_btn.bind(on_release=self._on_end_route_clicked)
 
-        side_btns.add_widget(self.clear_btn)
         side_btns.add_widget(self.end_route_btn)
 
         self.search_row.add_widget(self.dest_input)
@@ -1553,6 +1546,7 @@ class DashboardRoot(FloatLayout):
         self._hide_suggestions()
         self.end_route_btn.opacity = 0
         self.end_route_btn.disabled = True
+        self.side_btns.width = 0
         self.nav_widget.reset_route_ui()
         if callable(self.on_clear_route):
             self.on_clear_route()
@@ -1719,6 +1713,7 @@ class DashboardRoot(FloatLayout):
 
         self.end_route_btn.opacity = 1
         self.end_route_btn.disabled = False
+        self.side_btns.width = 104
         self.nav_widget.set_routing_state(str(short_name))
 
         if callable(self.on_select_destination):
