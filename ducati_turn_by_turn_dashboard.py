@@ -1366,8 +1366,8 @@ class DashboardRoot(FloatLayout):
             font_size="144sp",
             bold=True,
             color=(1, 1, 1, 1),
-            size_hint=(0.30, 0.34),
-            pos_hint={"x": 0.06, "center_y": 0.56},
+            size_hint=(0.46, 0.34),
+            pos_hint={"x": 0.01, "center_y": 0.56},
             halign="right",
             valign="middle",
         )
@@ -1380,7 +1380,7 @@ class DashboardRoot(FloatLayout):
             bold=True,
             color=(0.75, 0.78, 0.82, 1),
             size_hint=(0.14, 0.14),
-            pos_hint={"x": 0.37, "center_y": 0.50},
+            pos_hint={"x": 0.48, "center_y": 0.50},
             halign="left",
             valign="middle",
         )
