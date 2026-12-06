@@ -1140,15 +1140,28 @@ class TempIconWidget(Widget):
 
 
 class RpmGaugeWidget(Widget):
-    """Vectorial tachometer (1 at 6:00 -> 12 at 3:00), red RPM marker, orange flash >= 9, gear."""
+    """Symmetric Panigale-inspired tachometer with progressive tick lighting,
+    redline accent arc, red RPM marker, shift flash >= 9k RPM, and gear readout."""
 
     rpm_x1000 = NumericProperty(0.0)
     gear = StringProperty("N")
     flash_orange = NumericProperty(0)
 
+    SHOWN_NUMBERS = (1, 2, 3, 4, 5, 6, 7, 8, 10, 12)
+
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self._tick_labels = []
+
+        self._gear_title_label = Label(
+            text="Gear",
+            halign="center",
+            valign="middle",
+            bold=False,
+            italic=False,
+        )
+        self.add_widget(self._gear_title_label)
+
         self._gear_label = Label(
             text="N",
             halign="center",
@@ -1158,7 +1171,16 @@ class RpmGaugeWidget(Widget):
         )
         self.add_widget(self._gear_label)
 
-        for n in range(1, 13):
+        self._rpmx_label = Label(
+            text="rpmx1000",
+            halign="center",
+            valign="middle",
+            bold=False,
+            italic=True,
+        )
+        self.add_widget(self._rpmx_label)
+
+        for n in self.SHOWN_NUMBERS:
             lbl = Label(
                 text=str(n),
                 bold=True,
@@ -1189,7 +1211,7 @@ class RpmGaugeWidget(Widget):
         clamped = max(0.0, min(12.0, float(val)))
         return -90.0 - ((clamped - 1.0) / 11.0) * 270.0
 
-    def _arc_points(self, cx, cy, r, start_rpm, end_rpm, segments=24):
+    def _arc_points(self, cx, cy, r, start_rpm, end_rpm, segments=32):
         pts = []
         for i in range(segments + 1):
             frac = i / float(segments)
@@ -1206,86 +1228,153 @@ class RpmGaugeWidget(Widget):
             return
 
         cx, cy = self.center
-        radius = min(self.width, self.height) * 0.42
-        inner_r = radius * 0.84
-        num_r = radius * 0.67
+        radius = min(self.width, self.height) * 0.41
+        inner_r = radius * 0.72
+        num_r = radius * 0.82
+        is_flashing = bool(self.flash_orange and self.rpm_x1000 >= 9.0)
 
+        # Gear readout & compact "Gear" title
         g = str(self.gear).strip().upper() if self.gear else "N"
         if g in ("1", "2", "3", "4", "5", "6", "-"):
             self._gear_label.text = g
             self._gear_label.color = (1, 1, 1, 1)
         else:
             self._gear_label.text = "N"
-            self._gear_label.color = (0.15, 0.85, 0.25, 1)
+            self._gear_label.color = (0.48, 0.85, 0.16, 1)
 
         self._gear_label.italic = False
-        self._gear_label.font_size = radius * 0.52
-        self._gear_label.size = (radius * 0.9, radius * 0.9)
-        self._gear_label.pos = (cx - radius * 0.45, cy - radius * 0.45)
+        self._gear_label.bold = True
+        self._gear_label.font_size = radius * 0.58
+        self._gear_label.size = (radius * 0.95, radius * 0.95)
+        self._gear_label.pos = (
+            cx + radius * 0.06 - self._gear_label.width / 2.0,
+            cy + radius * 0.01 - self._gear_label.height / 2.0,
+        )
+
+        self._gear_title_label.bold = False
+        self._gear_title_label.italic = False
+        self._gear_title_label.font_size = max(12, radius * 0.095)
+        self._gear_title_label.size = (radius * 0.45, radius * 0.22)
+        self._gear_title_label.color = (0.72, 0.75, 0.80, 0.92)
+        self._gear_title_label.pos = (
+            cx - radius * 0.34 - self._gear_title_label.width / 2.0,
+            cy + radius * 0.05 - self._gear_title_label.height / 2.0,
+        )
 
         for n, lbl in self._tick_labels:
             ang = math.radians(self._rpm_to_angle_deg(n))
             lx = cx + math.cos(ang) * num_r
             ly = cy + math.sin(ang) * num_r
+            lbl.bold = True
             lbl.italic = True
-            lbl.font_size = max(15, radius * 0.14 * 1.25)
-            lbl.size = (radius * 0.32, radius * 0.32)
+            lbl.font_size = max(16, radius * 0.175)
+            lbl.size = (radius * 0.36, radius * 0.36)
             lbl.pos = (lx - lbl.width / 2.0, ly - lbl.height / 2.0)
-            lbl.color = (1, 0.25, 0.2, 1) if n >= 10 else (0.95, 0.95, 0.95, 1)
+            if n >= 10:
+                lbl.color = (
+                    (1.0, 0.48, 0.08, 1.0)
+                    if is_flashing
+                    else (0.95, 0.14, 0.14, 1.0)
+                )
+            else:
+                lbl.color = (
+                    (0.98, 0.99, 1.0, 1.0)
+                    if self.rpm_x1000 >= n - 0.5
+                    else (0.72, 0.75, 0.80, 0.94)
+                )
+
+        # Non-bold, slightly smaller "rpmx1000" caption near 12
+        ang12 = math.radians(self._rpm_to_angle_deg(12))
+        rx = cx + math.cos(ang12) * (radius * 0.82) - radius * 0.02
+        ry = cy + math.sin(ang12) * (radius * 0.82) - radius * 0.115
+        self._rpmx_label.bold = False
+        self._rpmx_label.italic = True
+        self._rpmx_label.font_size = max(10, radius * 0.072)
+        self._rpmx_label.size = (radius * 0.55, radius * 0.18)
+        self._rpmx_label.color = (0.80, 0.83, 0.87, 0.94)
+        self._rpmx_label.pos = (
+            rx - self._rpmx_label.width / 2.0,
+            ry - self._rpmx_label.height / 2.0,
+        )
 
         with self.canvas.before:
-            if self.flash_orange:
+            # Symmetric dark backing disc & inner gear ring
+            Color(0.08, 0.09, 0.11, 0.95)
+            Ellipse(
+                pos=(cx - radius * 1.01, cy - radius * 1.01),
+                size=(radius * 2.02, radius * 2.02),
+            )
+            Color(0.04, 0.05, 0.06, 0.96)
+            Ellipse(
+                pos=(cx - inner_r, cy - inner_r),
+                size=(inner_r * 2.0, inner_r * 2.0),
+            )
+            Color(0.25, 0.28, 0.33, 0.85)
+            Line(circle=(cx, cy, inner_r), width=1.6)
+
+            # Symmetric redline outer arc (10k - 12k)
+            if is_flashing:
                 Color(1.0, 0.45, 0.0, 1.0)
-                ring_width = max(4.0, radius * 0.045)
             else:
-                Color(0.75, 0.78, 0.82, 0.85)
-                ring_width = max(2.0, radius * 0.02)
-
-            Line(circle=(cx, cy, radius), width=ring_width)
-
-            Color(0.95, 0.15, 0.15, 1.0)
+                Color(0.90, 0.10, 0.10, 1.0)
             Line(
-                points=self._arc_points(cx, cy, radius * 0.94, 10.0, 12.0, segments=20),
-                width=max(3.0, radius * 0.03),
+                points=self._arc_points(cx, cy, radius * 1.055, 10.0, 12.0, segments=32),
+                width=max(4.0, radius * 0.036),
+                cap="round",
+                joint="round",
             )
 
+            # High-RPM orange shift flash ring (>= 9k RPM)
+            if is_flashing:
+                Color(1.0, 0.47, 0.0, 0.9)
+                Line(circle=(cx, cy, radius * 1.10), width=max(4.0, radius * 0.025))
+
+            # Progressive radial ticks from 1.0 to 12.0 in 0.5k steps
             steps = 22
             for i in range(steps + 1):
                 val = 1.0 + i * 0.5
                 ang = math.radians(self._rpm_to_angle_deg(val))
                 is_major = i % 2 == 0
-                t_start = radius * (0.85 if is_major else 0.90)
-                t_end = radius * 0.98
-                if val >= 10.0:
-                    Color(1.0, 0.2, 0.2, 1.0)
+                is_redzone = val >= 10.0
+                is_lit = self.rpm_x1000 >= val - 0.15
+
+                r_in = radius * (0.91 if is_major else 0.945)
+                r_out = radius * 1.015
+
+                if is_redzone:
+                    if is_flashing:
+                        Color(1.0, 0.57, 0.08, 1.0)
+                    elif is_lit:
+                        Color(1.0, 0.24, 0.24, 1.0)
+                    else:
+                        Color(0.78, 0.12, 0.12, 0.94)
                 else:
-                    Color(0.9, 0.9, 0.9, 0.9)
+                    if is_lit:
+                        Color(1.0, 1.0, 1.0, 1.0)
+                    else:
+                        Color(0.53, 0.56, 0.60, 0.82)
+
                 Line(
                     points=[
-                        cx + math.cos(ang) * t_start,
-                        cy + math.sin(ang) * t_start,
-                        cx + math.cos(ang) * t_end,
-                        cy + math.sin(ang) * t_end,
+                        cx + math.cos(ang) * r_in,
+                        cy + math.sin(ang) * r_in,
+                        cx + math.cos(ang) * r_out,
+                        cy + math.sin(ang) * r_out,
                     ],
-                    width=max(2.0, radius * 0.02) if is_major else max(1.2, radius * 0.012),
+                    width=max(2.5, radius * 0.026)
+                    if is_major
+                    else max(1.5, radius * 0.015),
                 )
 
-            Color(0.25, 0.28, 0.32, 0.7)
-            Line(circle=(cx, cy, inner_r), width=1.5)
-
+        # Red RPM marker needle/tip on the outer scale
         marker_angle = self._rpm_to_angle_deg(self.rpm_x1000) - 90.0
         with self.canvas.after:
             PushMatrix()
             Rotate(angle=marker_angle, origin=(cx, cy))
-            Color(1.0, 0.12, 0.12, 1.0)
+            Color(0.98, 0.12, 0.12, 1.0)
             Line(
-                points=[cx, cy + radius * 0.80, cx, cy + radius * 1.04],
-                width=max(3.0, radius * 0.032),
-            )
-            marker_r = max(5.0, radius * 0.055)
-            Ellipse(
-                pos=(cx - marker_r, cy + radius * 0.98 - marker_r),
-                size=(marker_r * 2, marker_r * 2),
+                points=[cx, cy + radius * 0.75, cx, cy + radius * 1.035],
+                width=max(3.5, radius * 0.03),
             )
             PopMatrix()
 
