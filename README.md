@@ -36,7 +36,7 @@ hypermotard_fastlog_YYYYMMDD_HHMMSS.csv
 ## ducati turn by turn dashboard
 
 <img width="2560" height="1440" alt="image" src="https://github.com/user-attachments/assets/05dd3617-3367-4bfd-994b-a4691c2af964" />
-
+<img width="540" height="540" alt="image" src="/assets/Code_Generated_Image.gif" />
 
 Quick setup (Pydroid 3 on Android)
 
@@ -79,6 +79,6 @@ No OBD data: check that the adapter is paired and powered (ignition on).
 
 Data collected with the dashboard can enable track visualisation combining RPM, gear position and more. Race track analysis could be envision which such data.
 <img width="1045" height="694" alt="image" src="https://github.com/user-attachments/assets/092d7996-b0eb-49c8-b743-c1222c54efcb" />
-<img width="540" height="540" alt="image" src="https://github.com/user-attachments/assets/893dff56-9f66-4d96-938c-f9d8a082c38c" />
+
 
 
