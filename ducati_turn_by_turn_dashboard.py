@@ -47,10 +47,14 @@ OSRM_MIN_INTERVAL_S = 5.0
 LOOKAHEAD_METERS = 66.7
 STREET_FADE_RADIUS_METERS = 66.7
 
-# Polled on every row (fresh each cycle)
-FAST_PIDS = ("30", "79", "3C")  # RPM, Speed, TPS
-# Rotated: one of these is queried per row, so each is refreshed every len() rows
-SLOW_PIDS = ("3B", "44", "59", "5A", "57", "58", "31", "89", "81")
+# Polled on every cycle, whether logging is enabled or paused
+FAST_PIDS = ("30", "79")  # RPM, Speed
+LOGGING_FAST_PIDS = ("3C",)  # TPS
+# Rotated while logging; one PID is queried per cycle
+LOGGING_SLOW_PIDS = ("3B", "44", "59", "5A", "57", "58")
+IDLE_SLOW_PIDS = ("31", "89", "81")  # Air temp, clutch, neutral
+SLOW_PIDS = LOGGING_SLOW_PIDS + IDLE_SLOW_PIDS
+LOGGING_ONLY_PIDS = LOGGING_FAST_PIDS + LOGGING_SLOW_PIDS
 
 # Polled together every 40 rows: 34 = oil temp
 SLOW40_PIDS = ("34",)
@@ -1147,7 +1151,7 @@ class RpmGaugeWidget(Widget):
     gear = StringProperty("N")
     flash_orange = NumericProperty(0)
 
-    SHOWN_NUMBERS = (1, 2, 3, 4, 5, 6, 7, 8, 10, 12)
+    SHOWN_NUMBERS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12)
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -2180,7 +2184,13 @@ class DucatiFastLoggerApp(App):
                     if cycle % 15 == 0:
                         self.send_cmd(in_s, out_s, "021001", wait=0.03)
 
-                    poll_pids = FAST_PIDS + (SLOW_PIDS[cycle % len(SLOW_PIDS)],)
+                    logging_enabled = self.logging_enabled
+                    slow_pids = SLOW_PIDS if logging_enabled else IDLE_SLOW_PIDS
+                    slow_pid = slow_pids[cycle % len(slow_pids)]
+                    poll_pids = FAST_PIDS
+                    if logging_enabled:
+                        poll_pids += LOGGING_FAST_PIDS
+                    poll_pids += (slow_pid,)
                     if DIAG_PIDS and cycle % DIAG_EVERY == 0:
                         poll_pids += (DIAG_PIDS[(cycle // DIAG_EVERY) % len(DIAG_PIDS)],)
 
@@ -2214,6 +2224,9 @@ class DucatiFastLoggerApp(App):
 
                     self.extract_all_pids(raw_blob, vals)
                     latest.update(vals)
+                    if not logging_enabled:
+                        for pid in LOGGING_ONLY_PIDS:
+                            latest.pop(pid, None)
 
                     if "34" in latest:
                         oil_temp = latest["34"] - 40
@@ -2243,14 +2256,13 @@ class DucatiFastLoggerApp(App):
                     o2_1 = latest.get("57", "")
                     o2_2 = latest.get("58", "")
                     gps_snap = self.gps.snapshot()
-                    slow_pid = SLOW_PIDS[cycle % len(SLOW_PIDS)]
 
                     if gps_snap["lat"] != "" and gps_snap["lon"] != "":
                         self.active_pos = [float(gps_snap["lon"]), float(gps_snap["lat"])]
                         self.refresh_nearby_streets(self.active_pos)
                         self.trigger_osrm_fetch(self.active_pos)
 
-                    if self.logging_enabled:
+                    if logging_enabled and self.logging_enabled:
                         w.writerow(
                             [
                                 ts_ms,
