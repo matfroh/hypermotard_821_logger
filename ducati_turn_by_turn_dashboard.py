@@ -89,20 +89,20 @@ def now_ms_str():
 
 
 def calculate_gear(rpm_raw, spd_raw, clutch_val, neutral_val):
-    """Return '-' when clutch pulled (PID 89 = 1), 'N' when neutral (PID 81 = 0),
+    """Return 'N' when neutral (PID 81 = 0), '-' when clutch status is 1,
     or '1'..'6' from speed/(rpm/1000).
 
     Note: on this ECU PID 81 reads 1 when a gear is engaged and 0 in neutral.
     """
     try:
-        if clutch_val not in ("", None) and int(float(clutch_val)) == 1:
-            return "-"
+        if neutral_val not in ("", None) and int(float(neutral_val)) == 0:
+            return "N"
     except (ValueError, TypeError):
         pass
 
     try:
-        if neutral_val not in ("", None) and int(float(neutral_val)) == 0:
-            return "N"
+        if clutch_val not in ("", None) and int(float(clutch_val)) == 1:
+            return "-"
     except (ValueError, TypeError):
         pass
 
