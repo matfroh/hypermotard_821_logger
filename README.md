@@ -75,3 +75,8 @@ If something doesn't work
 "Turn on Location in Android settings": switch the phone's Location toggle on.
 No OBD data: check that the adapter is paired and powered (ignition on).
 
+6. Turn by turn logging with gear and RPM visualization
+
+Data collected with the dashboard can enable track visualisation combining RPM, gear position and more. Race track analysis could be envision which such data.
+<img width="1121" height="728" alt="image" src="https://github.com/user-attachments/assets/0ffc240c-0cb9-440c-8818-dc40123809c0" />
+
