@@ -52,8 +52,8 @@ FAST_PIDS = ("30", "79", "3C")  # RPM, Speed, TPS
 # Rotated: one of these is queried per row, so each is refreshed every len() rows
 SLOW_PIDS = ("3B", "44", "59", "5A", "57", "58", "31", "89", "81")
 
-# Polled together every 40 rows: 34 = oil temp, 38 = ambient/baro in mbar
-SLOW40_PIDS = ("34", "38")
+# Polled together every 40 rows: 34 = oil temp
+SLOW40_PIDS = ("34",)
 
 DIAG_PIDS = ()
 DIAG_EVERY = 2
@@ -2031,7 +2031,6 @@ class DucatiFastLoggerApp(App):
                 "AirTemp_C",
                 "Clutch89",
                 "Neutral81",
-                "Baro38_mbar",
                 "GPS_Lat",
                 "GPS_Lon",
                 "GPS_Alt_m",
@@ -2122,7 +2121,6 @@ class DucatiFastLoggerApp(App):
                     )
                     o2_1 = latest.get("57", "")
                     o2_2 = latest.get("58", "")
-                    baro = latest.get("38", "")
                     gps_snap = self.gps.snapshot()
                     slow_pid = SLOW_PIDS[cycle % len(SLOW_PIDS)]
 
@@ -2151,7 +2149,6 @@ class DucatiFastLoggerApp(App):
                                 air_temp,
                                 clutch,
                                 neutral,
-                                baro,
                                 gps_snap["lat"],
                                 gps_snap["lon"],
                                 gps_snap["alt"],
@@ -2200,7 +2197,7 @@ class DucatiFastLoggerApp(App):
                             f"RPM: {rpm} | Spd: {spd} km/h | Gear: {gear}\n"
                             f"TPS: {tps}% | Grip: {aps}% | Air: {air_temp}°C\n"
                             f"Inj*: {inj1} | Oil: {oil_temp}°C | T1: {stft1}% | T2: {stft2}%\n"
-                            f"O2: {o2_1}/{o2_2} | Clt89: {clutch} | Neu81: {neutral} | Baro: {baro}\n"
+                            f"O2: {o2_1}/{o2_2} | Clt89: {clutch} | Neu81: {neutral}\n"
                             f"GPS: {gps_txt}\n\n"
                             f"File: hypermotard_fastlog_{ts}.csv"
                         )
