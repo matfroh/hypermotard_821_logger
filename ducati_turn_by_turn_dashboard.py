@@ -1870,6 +1870,7 @@ class DucatiFastLoggerApp(App):
         self._overpass_lock = threading.Lock()
         self._fetching_overpass = False
         self._last_overpass_center = None
+        self._last_overpass_attempt = 0.0
 
         self.root_ui = DashboardRoot(
             on_toggle_log=self.set_logging_enabled,
@@ -1913,17 +1914,18 @@ class DucatiFastLoggerApp(App):
         self.destination_lonlat = None
 
     def refresh_nearby_streets(self, center_lonlat, force=False):
+        now_m = time.monotonic()
         with self._overpass_lock:
             if self._fetching_overpass:
                 return
-            if (
-                not force
-                and self._last_overpass_center is not None
-                and get_distance_meters(center_lonlat, self._last_overpass_center) < 80.0
-            ):
-                return
+            if not force:
+                if self._last_overpass_center is not None:
+                    if get_distance_meters(center_lonlat, self._last_overpass_center) < 80.0:
+                        return
+                elif now_m - self._last_overpass_attempt < 10.0:
+                    return
             self._fetching_overpass = True
-            self._last_overpass_center = [float(center_lonlat[0]), float(center_lonlat[1])]
+            self._last_overpass_attempt = now_m
 
         threading.Thread(
             target=self._overpass_worker,
@@ -1934,7 +1936,7 @@ class DucatiFastLoggerApp(App):
     def _overpass_worker(self, center_coord):
         lon, lat = center_coord[0], center_coord[1]
         query = (
-            f'[out:json][timeout:10];way["highway"~"^(motorway|motorway_link|trunk|'
+            f'[out:json][timeout:18];way["highway"~"^(motorway|motorway_link|trunk|'
             f'trunk_link|primary|primary_link|secondary|secondary_link|tertiary|'
             f'tertiary_link|unclassified|residential|living_street|service)$"]'
             f'(around:250,{lat},{lon});out geom;'
@@ -1946,18 +1948,24 @@ class DucatiFastLoggerApp(App):
         ]
         ways = []
         status = "streets busy"
+        succeeded = False
         for url in endpoints:
             try:
-                payload = http_get_json(url, timeout=10)
+                payload = http_get_json(url, timeout=18)
                 elements = (payload or {}).get("elements") or []
                 ways = [el for el in elements if el.get("type") == "way" and el.get("geometry")]
                 status = f"{len(ways)} streets"
+                succeeded = True
                 break
             except Exception:
                 continue
 
         with self._overpass_lock:
             self._fetching_overpass = False
+            if succeeded:
+                self._last_overpass_center = [float(lon), float(lat)]
+            else:
+                self._last_overpass_center = None
 
         Clock.schedule_once(
             lambda _dt: self.root_ui.nav_widget.set_streets_data(ways, status)
