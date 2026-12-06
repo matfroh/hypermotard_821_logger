@@ -44,8 +44,8 @@ MAC_ADDRESS = "00:1D:A5:09:04:4D"
 SPP_UUID = "00001101-0000-1000-8000-00805F9B34FB"
 
 OSRM_MIN_INTERVAL_S = 5.0
-LOOKAHEAD_METERS = 100.0
-STREET_FADE_RADIUS_METERS = 100.0
+LOOKAHEAD_METERS = 66.7
+STREET_FADE_RADIUS_METERS = 66.7
 
 # Polled on every row (fresh each cycle)
 FAST_PIDS = ("30", "79", "3C")  # RPM, Speed, TPS
@@ -671,7 +671,10 @@ class TurnIconWidget(Widget):
 
 
 class NavigationBoxWidget(FloatLayout):
-    """Frameless 100m track-up map with nearby streets and bottom turn guidance."""
+    """Frameless track-up map with nearby streets and bottom turn guidance."""
+
+    CAR_ARROW_SCALE = 3.3
+    CAR_ARROW_OUTLINE_WIDTH = 10.5
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -688,13 +691,14 @@ class NavigationBoxWidget(FloatLayout):
         self.street_status = "loading streets..."
         self._summary_text = "Free Cruise"
 
-        # Bottom navigation guidance panel (150px, three rows: distance / street / meta)
+        # Bottom navigation guidance panel (225px, three rows: distance / street / meta)
         self.hud_box = BoxLayout(
             orientation="horizontal",
             spacing=12,
             padding=[8, 8, 12, 8],
-            size_hint=(0.96, None),
-            height=150,
+            size_hint=(None, None),
+            width=128,
+            height=225,
             pos_hint={"x": 0.02, "y": 0.125},
         )
         with self.hud_box.canvas.before:
@@ -948,19 +952,24 @@ class NavigationBoxWidget(FloatLayout):
 
     def _draw_car_arrow(self, cx, cy):
         """Large filled navigation chevron, always pointing up (track-up map)."""
-        k = 2.2
+        k = self.CAR_ARROW_SCALE
         tip = (cx, cy + 16 * k)
         right = (cx + 12 * k, cy - 12 * k)
         notch = (cx, cy - 6 * k)
         left = (cx - 12 * k, cy - 12 * k)
         outline = [*tip, *right, *notch, *left]
         Color(0.0, 0.0, 0.0, 0.45)
-        Line(points=outline, width=7.0, close=True, joint="round")
+        Line(
+            points=outline,
+            width=self.CAR_ARROW_OUTLINE_WIDTH,
+            close=True,
+            joint="round",
+        )
         Color(0.13, 0.77, 0.37, 1.0)
         Triangle(points=[*tip, *right, *notch])
         Triangle(points=[*tip, *notch, *left])
         Color(1.0, 1.0, 1.0, 0.95)
-        Line(points=outline, width=2.4, close=True, joint="round")
+        Line(points=outline, width=3.6, close=True, joint="round")
 
     def _redraw_map(self, *_args):
         self.canvas.after.clear()
@@ -968,7 +977,12 @@ class NavigationBoxWidget(FloatLayout):
             return
 
         car_sx = self.x + self.width * 0.50
-        car_sy = self.y + self.height * 0.46
+        car_sy = (
+            self.hud_box.top
+            + 20.0
+            + 12.0 * self.CAR_ARROW_SCALE
+            + self.CAR_ARROW_OUTLINE_WIDTH / 2.0
+        )
         avail_px = max((self.top - 140.0) - car_sy, 110.0)
         px_per_meter = avail_px / LOOKAHEAD_METERS
         fade_r_px = STREET_FADE_RADIUS_METERS * px_per_meter
@@ -1008,7 +1022,7 @@ class NavigationBoxWidget(FloatLayout):
             return car_sx + rot_x * px_per_meter, car_sy + rot_y * px_per_meter
 
         with self.canvas.after:
-            # 1. Surrounding streets within 100m radius, feathered smoothly outward
+            # 1. Nearby streets, feathered smoothly outward
             for way in self.nearby_streets:
                 geom = way.get("geometry") or []
                 if len(geom) < 2:
@@ -1030,12 +1044,22 @@ class NavigationBoxWidget(FloatLayout):
                         continue
                     if is_major:
                         Color(0.84, 0.89, 0.96, feather * 0.82)
-                        Line(points=pts, width=max(2.0, 5.0 * feather), cap="round", joint="round")
+                        Line(
+                            points=pts,
+                            width=max(3.0, 7.5 * feather),
+                            cap="round",
+                            joint="round",
+                        )
                     else:
                         Color(0.62, 0.70, 0.80, feather * 0.60)
-                        Line(points=pts, width=max(1.2, 3.0 * feather), cap="round", joint="round")
+                        Line(
+                            points=pts,
+                            width=max(1.8, 4.5 * feather),
+                            cap="round",
+                            joint="round",
+                        )
 
-            # 2. Route ribbon ahead (100m) with feathered outer halo
+            # 2. Route ribbon ahead for the configured look-ahead distance
             if len(sliced) >= 2:
                 ribbon_pts = []
                 for pt in sliced:
@@ -1043,15 +1067,15 @@ class NavigationBoxWidget(FloatLayout):
                     ribbon_pts.extend([sx, sy])
                 if len(ribbon_pts) >= 4:
                     Color(0.0, 0.90, 1.0, 0.16)
-                    Line(points=ribbon_pts, width=22.0, cap="round", joint="round")
+                    Line(points=ribbon_pts, width=33.0, cap="round", joint="round")
                     Color(0.0, 0.90, 1.0, 0.34)
-                    Line(points=ribbon_pts, width=13.0, cap="round", joint="round")
+                    Line(points=ribbon_pts, width=19.5, cap="round", joint="round")
                     Color(0.0, 0.90, 1.0, 1.0)
-                    Line(points=ribbon_pts, width=6.0, cap="round", joint="round")
+                    Line(points=ribbon_pts, width=9.0, cap="round", joint="round")
 
                 end_sx, end_sy = to_track_up(sliced[-1])
                 Color(0.22, 0.74, 0.97, 1.0)
-                Ellipse(pos=(end_sx - 6, end_sy - 6), size=(12, 12))
+                Ellipse(pos=(end_sx - 9, end_sy - 9), size=(18, 18))
 
             # 3. Directional car arrow (always straight ahead in track-up)
             self._draw_car_arrow(car_sx, car_sy)
@@ -1267,7 +1291,7 @@ class RpmGaugeWidget(Widget):
 
 
 class DashboardRoot(FloatLayout):
-    """Full-black dashboard with search next to toggle, frameless 100m map, clock, speed, temp, and RPM."""
+    """Full-black dashboard with search, track-up map, clock, speed, temperature, and RPM."""
 
     def __init__(
         self,
@@ -1401,7 +1425,7 @@ class DashboardRoot(FloatLayout):
 
         self.rpm_gauge = RpmGaugeWidget(
             size_hint=(0.46, 0.80),
-            pos_hint={"right": 0.94, "center_y": 0.50},
+            pos_hint={"right": 0.98, "center_y": 0.50},
         )
         self.add_widget(self.rpm_gauge)
 
@@ -1476,11 +1500,19 @@ class DashboardRoot(FloatLayout):
         self.suggestions_box.bind(size=self._layout_top_row)
         self.bind(size=self._layout_top_row)
         Clock.schedule_once(self._layout_top_row, 0)
+        self.search_row.bind(pos=self._layout_navigation_hud, size=self._layout_navigation_hud)
+        self.nav_widget.bind(pos=self._layout_navigation_hud, size=self._layout_navigation_hud)
+        Clock.schedule_once(self._layout_navigation_hud, 0)
 
     def _layout_top_row(self, *_args):
         self.search_row.x = self.log_toggle.right + 14
         self.suggestions_box.x = self.search_row.x
         self.suggestions_box.top = self.search_row.y - 6
+
+    def _layout_navigation_hud(self, *_args):
+        hud_box = self.nav_widget.hud_box
+        hud_left = self.nav_widget.x + self.nav_widget.width * 0.02
+        hud_box.width = max(self.search_row.right - hud_left, 128)
 
     def _bring_suggestions_to_front(self):
         if self.suggestions_box in self.children:
