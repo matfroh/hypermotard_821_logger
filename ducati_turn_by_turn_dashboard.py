@@ -1050,7 +1050,7 @@ class NavigationBoxWidget(FloatLayout):
                         Color(0.84, 0.89, 0.96, feather * 0.82)
                         Line(
                             points=pts,
-                            width=max(3.0, 7.5 * feather),
+                            width=max(6.0, 15.0 * feather),
                             cap="round",
                             joint="round",
                         )
@@ -1058,7 +1058,7 @@ class NavigationBoxWidget(FloatLayout):
                         Color(0.62, 0.70, 0.80, feather * 0.60)
                         Line(
                             points=pts,
-                            width=max(1.8, 4.5 * feather),
+                            width=max(3.6, 9.0 * feather),
                             cap="round",
                             joint="round",
                         )
