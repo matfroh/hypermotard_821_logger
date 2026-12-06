@@ -36,6 +36,7 @@ hypermotard_fastlog_YYYYMMDD_HHMMSS.csv
 ## ducati turn by turn dashboard
 
 <img width="2560" height="1440" alt="image" src="https://github.com/user-attachments/assets/05dd3617-3367-4bfd-994b-a4691c2af964" />
+
 ![til](./assets/Code_Generated_Image.gif)
 
 Quick setup (Pydroid 3 on Android)
