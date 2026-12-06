@@ -1144,8 +1144,8 @@ class TempIconWidget(Widget):
 
 
 class RpmGaugeWidget(Widget):
-    """Symmetric Panigale-inspired tachometer with progressive tick lighting,
-    redline accent arc, red RPM marker, shift flash >= 9k RPM, and gear readout."""
+    """Symmetric Panigale-inspired tachometer with cached static background/numbers
+    (drawn only on pos/size change) and lightweight dynamic needle/tick updates."""
 
     rpm_x1000 = NumericProperty(0.0)
     gear = StringProperty("N")
@@ -1156,6 +1156,9 @@ class RpmGaugeWidget(Widget):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self._tick_labels = []
+        self._last_gear = None
+        self._last_flash_state = None
+        self._last_lit_step = None
 
         self._gear_title_label = Label(
             text="Gear",
@@ -1195,21 +1198,19 @@ class RpmGaugeWidget(Widget):
             self._tick_labels.append((n, lbl))
             self.add_widget(lbl)
 
+        self.bind(pos=self._redraw_static, size=self._redraw_static)
         self.bind(
-            pos=self._redraw,
-            size=self._redraw,
-            rpm_x1000=self._redraw,
-            gear=self._redraw,
-            flash_orange=self._redraw,
+            rpm_x1000=self._redraw_dynamic,
+            gear=self._redraw_dynamic,
+            flash_orange=self._redraw_dynamic,
         )
         Clock.schedule_interval(self._update_flash, 0.14)
 
     def _update_flash(self, _dt):
         if self.rpm_x1000 >= 9.0:
             self.flash_orange = 1 if self.flash_orange == 0 else 0
-        else:
-            if self.flash_orange != 0:
-                self.flash_orange = 0
+        elif self.flash_orange != 0:
+            self.flash_orange = 0
 
     def _rpm_to_angle_deg(self, val):
         clamped = max(0.0, min(12.0, float(val)))
@@ -1224,10 +1225,9 @@ class RpmGaugeWidget(Widget):
             pts.extend([cx + math.cos(ang) * r, cy + math.sin(ang) * r])
         return pts
 
-    def _redraw(self, *_args):
+    def _redraw_static(self, *_args):
+        """Drawn only when widget position or size changes."""
         self.canvas.before.clear()
-        self.canvas.after.clear()
-
         if self.width <= 10 or self.height <= 10:
             return
 
@@ -1235,16 +1235,6 @@ class RpmGaugeWidget(Widget):
         radius = min(self.width, self.height) * 0.41
         inner_r = radius * 0.72
         num_r = radius * 0.82
-        is_flashing = bool(self.flash_orange and self.rpm_x1000 >= 9.0)
-
-        # Gear readout & compact "Gear" title
-        g = str(self.gear).strip().upper() if self.gear else "N"
-        if g in ("1", "2", "3", "4", "5", "6", "-"):
-            self._gear_label.text = g
-            self._gear_label.color = (1, 1, 1, 1)
-        else:
-            self._gear_label.text = "N"
-            self._gear_label.color = (0.48, 0.85, 0.16, 1)
 
         self._gear_label.italic = False
         self._gear_label.bold = True
@@ -1274,20 +1264,7 @@ class RpmGaugeWidget(Widget):
             lbl.font_size = max(16, radius * 0.175)
             lbl.size = (radius * 0.36, radius * 0.36)
             lbl.pos = (lx - lbl.width / 2.0, ly - lbl.height / 2.0)
-            if n >= 10:
-                lbl.color = (
-                    (1.0, 0.48, 0.08, 1.0)
-                    if is_flashing
-                    else (0.95, 0.14, 0.14, 1.0)
-                )
-            else:
-                lbl.color = (
-                    (0.98, 0.99, 1.0, 1.0)
-                    if self.rpm_x1000 >= n - 0.5
-                    else (0.72, 0.75, 0.80, 0.94)
-                )
 
-        # Non-bold, slightly smaller "rpmx1000" caption near 12
         ang12 = math.radians(self._rpm_to_angle_deg(12))
         rx = cx + math.cos(ang12) * (radius * 0.82) - radius * 0.02
         ry = cy + math.sin(ang12) * (radius * 0.82) - radius * 0.115
@@ -1302,7 +1279,6 @@ class RpmGaugeWidget(Widget):
         )
 
         with self.canvas.before:
-            # Symmetric dark backing disc & inner gear ring
             Color(0.08, 0.09, 0.11, 0.95)
             Ellipse(
                 pos=(cx - radius * 1.01, cy - radius * 1.01),
@@ -1316,7 +1292,50 @@ class RpmGaugeWidget(Widget):
             Color(0.25, 0.28, 0.33, 0.85)
             Line(circle=(cx, cy, inner_r), width=1.6)
 
-            # Symmetric redline outer arc (10k - 12k)
+        self._last_gear = None
+        self._last_flash_state = None
+        self._last_lit_step = None
+        self._redraw_dynamic()
+
+    def _redraw_dynamic(self, *_args):
+        """Drawn on RPM, gear, or shift-flash changes."""
+        self.canvas.after.clear()
+        if self.width <= 10 or self.height <= 10:
+            return
+
+        cx, cy = self.center
+        radius = min(self.width, self.height) * 0.41
+        is_flashing = bool(self.flash_orange and self.rpm_x1000 >= 9.0)
+
+        g = str(self.gear).strip().upper() if self.gear else "N"
+        if g != self._last_gear:
+            self._last_gear = g
+            if g in ("1", "2", "3", "4", "5", "6", "-"):
+                self._gear_label.text = g
+                self._gear_label.color = (1, 1, 1, 1)
+            else:
+                self._gear_label.text = "N"
+                self._gear_label.color = (0.48, 0.85, 0.16, 1)
+
+        lit_step = int(round(self.rpm_x1000 * 2.0))
+        if lit_step != self._last_lit_step or is_flashing != self._last_flash_state:
+            self._last_lit_step = lit_step
+            self._last_flash_state = is_flashing
+            for n, lbl in self._tick_labels:
+                if n >= 10:
+                    lbl.color = (
+                        (1.0, 0.48, 0.08, 1.0)
+                        if is_flashing
+                        else (0.95, 0.14, 0.14, 1.0)
+                    )
+                else:
+                    lbl.color = (
+                        (0.98, 0.99, 1.0, 1.0)
+                        if self.rpm_x1000 >= n - 0.5
+                        else (0.72, 0.75, 0.80, 0.94)
+                    )
+
+        with self.canvas.after:
             if is_flashing:
                 Color(1.0, 0.45, 0.0, 1.0)
             else:
@@ -1328,12 +1347,10 @@ class RpmGaugeWidget(Widget):
                 joint="round",
             )
 
-            # High-RPM orange shift flash ring (>= 9k RPM)
             if is_flashing:
                 Color(1.0, 0.47, 0.0, 0.9)
                 Line(circle=(cx, cy, radius * 1.10), width=max(4.0, radius * 0.025))
 
-            # Progressive radial ticks from 1.0 to 12.0 in 0.5k steps
             steps = 22
             for i in range(steps + 1):
                 val = 1.0 + i * 0.5
@@ -1370,9 +1387,7 @@ class RpmGaugeWidget(Widget):
                     else max(1.5, radius * 0.015),
                 )
 
-        # Red RPM marker needle/tip on the outer scale
-        marker_angle = self._rpm_to_angle_deg(self.rpm_x1000) - 90.0
-        with self.canvas.after:
+            marker_angle = self._rpm_to_angle_deg(self.rpm_x1000) - 90.0
             PushMatrix()
             Rotate(angle=marker_angle, origin=(cx, cy))
             Color(0.98, 0.12, 0.12, 1.0)
@@ -2019,11 +2034,9 @@ class DucatiFastLoggerApp(App):
         Clock.schedule_once(lambda dt: setattr(self.status_label, "text", msg))
 
     def update_dashboard_values(
-        self, rpm_raw, spd_raw, gear="N", temp_val="", air_val="", car_pos=None
-    ):
-        def _apply(_dt):
+            self, rpm_raw, spd_raw, gear="N", temp_val="", air_val=""
+        ):
             spd_str = "0" if spd_raw in ("", None) else str(spd_raw)
-            self.root_ui.speed_label.text = spd_str
 
             rpm_val = 0.0
             if rpm_raw not in ("", None):
@@ -2033,19 +2046,43 @@ class DucatiFastLoggerApp(App):
                 except (ValueError, TypeError):
                     rpm_val = 0.0
 
-            self.root_ui.rpm_gauge.rpm_x1000 = rpm_val
-            self.root_ui.rpm_gauge.gear = gear
+            # Skip scheduling UI work if nothing changed meaningfully (0.025 = 25 RPM)
+            if (
+                spd_str == getattr(self, "_ui_last_spd", None)
+                and gear == getattr(self, "_ui_last_gear", None)
+                and temp_val == getattr(self, "_ui_last_temp", None)
+                and air_val == getattr(self, "_ui_last_air", None)
+                and abs(rpm_val - getattr(self, "_ui_last_rpm", -1.0)) <= 0.025
+            ):
+                return
 
-            if temp_val not in ("", None) and temp_val != "":
-                self.root_ui.temp_value_label.text = f"{temp_val} °C"
+            self._ui_last_spd = spd_str
+            self._ui_last_gear = gear
+            self._ui_last_temp = temp_val
+            self._ui_last_air = air_val
+            self._ui_last_rpm = rpm_val
 
-            if air_val not in ("", None) and air_val != "":
-                self.root_ui.air_temp_label.text = f"Air {air_val} °C"
+            def _apply(_dt):
+                if self.root_ui.speed_label.text != spd_str:
+                    self.root_ui.speed_label.text = spd_str
 
-            if car_pos is not None:
-                self.root_ui.nav_widget.update_position(car_pos)
+                if abs(self.root_ui.rpm_gauge.rpm_x1000 - rpm_val) > 0.025:
+                    self.root_ui.rpm_gauge.rpm_x1000 = rpm_val
 
-        Clock.schedule_once(_apply)
+                if self.root_ui.rpm_gauge.gear != gear:
+                    self.root_ui.rpm_gauge.gear = gear
+
+                if temp_val not in ("", None) and temp_val != "":
+                    temp_str = f"{temp_val} °C"
+                    if self.root_ui.temp_value_label.text != temp_str:
+                        self.root_ui.temp_value_label.text = temp_str
+
+                if air_val not in ("", None) and air_val != "":
+                    air_str = f"Air {air_val} °C"
+                    if self.root_ui.air_temp_label.text != air_str:
+                        self.root_ui.air_temp_label.text = air_str
+
+            Clock.schedule_once(_apply)
 
     def send_cmd(self, in_s, out_s, cmd, wait=0.025, timeout=0.4):
         out_s.write((cmd + "\r").encode("ascii"))
@@ -2311,7 +2348,6 @@ class DucatiFastLoggerApp(App):
                         gear=gear,
                         temp_val=oil_temp,
                         air_val=air_temp,
-                        car_pos=self.active_pos,
                     )
 
                     if cycle % 3 == 0:
