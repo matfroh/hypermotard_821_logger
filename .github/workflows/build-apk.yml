@@ -25,7 +25,7 @@ jobs:
           path: ~/.buildozer
           key: v5-buildozer-global-${{ runner.os }}-${{ hashFiles('app/buildozer.spec') }}
           restore-keys: |
-            buildozer-global-${{ runner.os }}-
+            v5-buildozer-global-${{ runner.os }}-
 
       - name: Cache Buildozer project build folder
         uses: actions/cache@v4
@@ -33,7 +33,7 @@ jobs:
           path: app/.buildozer
           key: v5-buildozer-local-${{ runner.os }}-${{ hashFiles('app/buildozer.spec') }}
           restore-keys: |
-            buildozer-local-${{ runner.os }}-
+            v5-buildozer-local-${{ runner.os }}-
 
       - name: Install system dependencies for Buildozer
         run: |
