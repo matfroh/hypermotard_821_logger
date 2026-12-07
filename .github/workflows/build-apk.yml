@@ -80,6 +80,21 @@ jobs:
           JAVA_HOME: ${{ steps.setup-java.outputs.path }}
           PATH: ${{ steps.setup-java.outputs.path }}/bin:${{ env.PATH }}
         run: |
+          JAVA21_BIN="$(find /usr/lib/jvm /opt/hostedtoolcache -path '*/java-21*/bin/java' -o -path '*/temurin*21*/bin/java' 2>/dev/null | head -n 1)"
+          if [ -n "$JAVA21_BIN" ]; then
+            JAVA21_HOME="$(dirname "$(dirname "$JAVA21_BIN")")"
+            sudo update-alternatives --set java "$JAVA21_BIN" || true
+            [ -x "$JAVA21_HOME/bin/javac" ] && sudo update-alternatives --set javac "$JAVA21_HOME/bin/javac" || true
+            export JAVA_HOME="$JAVA21_HOME"
+            export PATH="$JAVA21_HOME/bin:$PATH"
+          fi
+
+          mkdir -p "$HOME/.gradle"
+          if [ -n "${JAVA_HOME:-}" ]; then
+            printf "org.gradle.java.home=%s\n" "$JAVA_HOME" > "$HOME/.gradle/gradle.properties"
+          fi
+
+          pkill -f GradleDaemon || true
           java -version
           buildozer android debug
 
