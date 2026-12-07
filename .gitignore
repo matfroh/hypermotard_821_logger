@@ -1,0 +1,28 @@
+# Buildozer and python-for-android outputs (root and subfolders)
+.buildozer/
+bin/
+**/.buildozer/
+**/bin/
+
+# Python bytecode, caches, and virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+env/
+
+# IDE, editor, and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local secrets or signing keys (never commit keystores or passwords)
+*.keystore
+*.jks
+*.p12
+local.properties
