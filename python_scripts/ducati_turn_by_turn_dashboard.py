@@ -1151,7 +1151,7 @@ class RpmGaugeWidget(Widget):
     gear = StringProperty("N")
     flash_orange = NumericProperty(0)
 
-    SHOWN_NUMBERS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12)
+    SHOWN_NUMBERS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
