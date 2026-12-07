@@ -29,13 +29,19 @@ orientation = all
 fullscreen = 0
 
 # (list) Permissions
-# android.permissions = INTERNET
+android.permissions = INTERNET,ACCESS_NETWORK_STATE,ACCESS_FINE_LOCATION,ACCESS_COARSE_LOCATION,BLUETOOTH,BLUETOOTH_ADMIN
 
 # (int) Target Android API, should be as high as possible.
-# android.api = 34
+android.api = 34
 
 # (int) Minimum API your APK will support.
-# android.minapi = 21
+android.minapi = 21
+
+# (str) Android SDK version to use
+android.sdk = 34
+
+# (str) Android build-tools version to use
+android.build_tools_version = 34.0.0
 
 # (list) The Android archs to build for, choices: armeabi-v7a, arm64-v8a, x86, x86_64
 android.archs = arm64-v8a
