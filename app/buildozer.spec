@@ -41,7 +41,7 @@ android.minapi = 21
 android.sdk = 34
 
 # (str) Android build-tools version to use
-# android.build_tools_version = 34.0.0
+android.build_tools_version = 34.0.0
 
 # (list) The Android archs to build for, choices: armeabi-v7a, arm64-v8a, x86, x86_64
 android.archs = arm64-v8a
