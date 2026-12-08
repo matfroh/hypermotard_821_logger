@@ -29,68 +29,51 @@ jobs:
           java-version: "17"
           cache: "gradle"
 
+      - name: Show Java environment
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME"
+          which java
+          java -version
+          javac -version
+
       - name: Cache Buildozer global SDK/NDK
         uses: actions/cache@v4
         with:
           path: ~/.buildozer
-          key: v7-buildozer-global-${{ runner.os }}-${{ hashFiles('app/buildozer.spec') }}
+          key: v8-buildozer-global-${{ runner.os }}-${{ hashFiles('app/buildozer.spec') }}
           restore-keys: |
-            v7-buildozer-global-${{ runner.os }}-
+            v8-buildozer-global-${{ runner.os }}-
 
       - name: Cache Buildozer project build folder
         uses: actions/cache@v4
         with:
           path: app/.buildozer
-          key: v7-buildozer-local-${{ runner.os }}-${{ hashFiles('app/buildozer.spec') }}
+          key: v8-buildozer-local-${{ runner.os }}-${{ hashFiles('app/buildozer.spec') }}
           restore-keys: |
-            v7-buildozer-local-${{ runner.os }}-
+            v8-buildozer-local-${{ runner.os }}-
 
       - name: Install system dependencies for Buildozer
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            git zip unzip openjdk-21-jdk autoconf libtool pkg-config \
+            git zip unzip autoconf libtool pkg-config \
             zlib1g-dev libncurses-dev libtinfo6 \
             cmake libffi-dev libssl-dev automake libltdl-dev
 
       - name: Install Buildozer and Cython
         run: |
           python -m pip install --upgrade pip wheel setuptools
-          pip install --upgrade buildozer "cython<3.1"
+          python -m pip install --upgrade buildozer "cython<3.1"
 
       - name: Prepare Android SDK and build-tools 34.0.0
         run: |
           SDK_DIR="$HOME/.buildozer/android/platform/android-sdk"
           mkdir -p "$SDK_DIR/cmdline-tools" "$SDK_DIR/tools/bin"
+
           if [ ! -f "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
-            curl -sSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdline-tools.zip
+            curl -sSL \
+              https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \
+              -o /tmp/cmdline-tools.zip
             unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools-unpack
-            mv /tmp/cmdline-tools-unpack/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
-            rm -rf /tmp/cmdline-tools.zip /tmp/cmdline-tools-unpack
-          fi
-          ln -sf "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" "$SDK_DIR/tools/bin/sdkmanager"
-          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" --licenses > /dev/null
-          "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" \
-            "platform-tools" \
-            "platforms;android-34" \
-            "build-tools;34.0.0"
-
-      - name: Build debug APK
-        working-directory: app
-        env:
-          JAVA_HOME: ${{ steps.setup-java.outputs.path }}
-          PATH: ${{ steps.setup-java.outputs.path }}/bin:${{ env.PATH }}
-        run: |
-          mkdir -p "$HOME/.gradle"
-          if [ -n "${JAVA_HOME:-}" ]; then
-            printf "org.gradle.java.home=%s\n" "$JAVA_HOME" > "$HOME/.gradle/gradle.properties"
-          fi
-          java -version
-          buildozer android debug
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-apk
-          path: app/bin/*.apk
-          if-no-files-found: error
+            mv /tmp/cmdline-tools-unpack/cmd](#)
+
