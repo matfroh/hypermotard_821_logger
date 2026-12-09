@@ -8,6 +8,11 @@ on:
     paths:
       - "app/**"
       - ".github/workflows/build-apk.yml"
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
 
 jobs:
   build-apk:
@@ -113,3 +118,10 @@ jobs:
             app/.buildozer/logs
             ~/.config/**/*.log
           if-no-files-found: ignore
+          
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: app/bin/*.apk
+          generate_release_notes: true
