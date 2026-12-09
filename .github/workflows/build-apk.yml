@@ -61,7 +61,7 @@ jobs:
       - name: Prepare Android SDK (cmdline-tools, platform 34, build-tools 34.0.0)
         run: |
           SDK_DIR="$HOME/.buildozer/android/platform/android-sdk"
-          mkdir -p "$SDK_DIR/cmdline-tools"
+          mkdir -p "$SDK_DIR/cmdline-tools" "$SDK_DIR/tools/bin"
 
           if [ ! -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
             curl -sSL \
@@ -73,6 +73,10 @@ jobs:
             mv /tmp/cmdline-tools-unpack/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
           fi
 
+          # Buildozer looks for sdkmanager at the legacy tools/bin path,
+          # so link it to the real one
+          ln -sf "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" "$SDK_DIR/tools/bin/sdkmanager"
+
           SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null || true
           "$SDKMANAGER" --sdk_root="$SDK_DIR" \
@@ -80,6 +84,8 @@ jobs:
             "platforms;android-34" \
             "build-tools;34.0.0"
 
+          echo "sdkmanager locations:"
+          ls -l "$SDK_DIR/tools/bin/" "$SDK_DIR/cmdline-tools/latest/bin/"
           echo "Installed build-tools:"
           ls "$SDK_DIR/build-tools"
 
