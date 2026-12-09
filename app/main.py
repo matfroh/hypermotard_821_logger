@@ -23,11 +23,14 @@ from kivy.graphics import (
     Triangle,
 )
 from kivy.properties import BooleanProperty, NumericProperty, StringProperty
+from kivy.storage.jsonstore import JsonStore
 from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.label import Label
+from kivy.uix.modalview import ModalView
+from kivy.uix.scrollview import ScrollView
 from kivy.uix.textinput import TextInput
 from kivy.uix.widget import Widget
 
@@ -40,8 +43,8 @@ except Exception:
     PythonJavaClass = None
     java_method = None
 
-MAC_ADDRESS = "00:1D:A5:09:04:4D"
 SPP_UUID = "00001101-0000-1000-8000-00805F9B34FB"
+NO_ADAPTER_LABEL = "No adapter"
 
 OSRM_MIN_INTERVAL_S = 5.0
 LOOKAHEAD_METERS = 66.7
@@ -71,6 +74,32 @@ GEAR_RATIOS = (
     ("5", 20.5),
     ("6", 22.3),
 )
+
+
+def get_paired_bluetooth_devices():
+    """Return a list of (name, mac_or_none) tuples for already-paired devices."""
+    if autoclass is None:
+        return [
+            ("OBDLink MX+", "00:1D:A5:09:04:4D"),
+            ("Ducati ECU BT", "AA:BB:CC:DD:EE:FF"),
+        ]
+
+    devices = []
+    try:
+        BluetoothAdapter = autoclass("android.bluetooth.BluetoothAdapter")
+        adapter = BluetoothAdapter.getDefaultAdapter()
+        if adapter is None or not adapter.isEnabled():
+            return []
+        bonded = adapter.getBondedDevices().toArray()
+        for dev in bonded:
+            name = dev.getName()
+            mac = dev.getAddress()
+            if mac:
+                display_name = str(name).strip() if name else "Unnamed Device"
+                devices.append((display_name, str(mac).strip()))
+    except Exception:
+        pass
+    return devices
 
 
 def http_get_json(url, timeout=8):
@@ -192,6 +221,170 @@ def get_next_meters_slice(coords, car_pos, max_meters):
         sliced.append(p2)
         accumulated += seg_dist
     return sliced
+
+
+class BluetoothIconButton(ButtonBehavior, Widget):
+    """Small clickable Bluetooth rune button for changing the active device."""
+
+    has_device = BooleanProperty(False)
+
+    def __init__(self, on_click=None, **kwargs):
+        super().__init__(**kwargs)
+        self._on_click = on_click
+        self.size_hint = (None, None)
+        self.size = (52, 52)
+        self.bind(pos=self._redraw, size=self._redraw, has_device=self._redraw)
+        self._redraw()
+
+    def on_release(self):
+        if callable(self._on_click):
+            self._on_click()
+
+    def _redraw(self, *_args):
+        self.canvas.clear()
+        if self.width <= 4 or self.height <= 4:
+            return
+
+        x, y = self.pos
+        w, h = self.size
+        cx, cy = self.center
+        r = min(w, h) * 0.44
+
+        with self.canvas:
+            Color(0.08, 0.12, 0.19, 0.95)
+            RoundedRectangle(pos=(x, y), size=(w, h), radius=[12])
+            if self.has_device:
+                Color(0.22, 0.68, 0.98, 0.95)
+            else:
+                Color(0.35, 0.40, 0.48, 0.85)
+            Line(rounded_rectangle=(x, y, w, h, 12), width=1.3)
+
+            # Standard Bluetooth rune geometry
+            if self.has_device:
+                Color(0.32, 0.82, 1.0, 1.0)
+            else:
+                Color(0.55, 0.60, 0.68, 0.9)
+
+            top_y = cy + r * 0.72
+            bot_y = cy - r * 0.72
+            mid_y = cy
+            left_x = cx - r * 0.36
+            right_x = cx + r * 0.36
+            lw = max(2.0, r * 0.14)
+
+            Line(
+                points=[
+                    left_x,
+                    cy - r * 0.34,
+                    right_x,
+                    cy + r * 0.28,
+                    cx,
+                    top_y,
+                    cx,
+                    bot_y,
+                    right_x,
+                    cy - r * 0.28,
+                    left_x,
+                    cy + r * 0.34,
+                ],
+                width=lw,
+                joint="round",
+                cap="round",
+            )
+
+
+class BluetoothPickerModal(ModalView):
+    """Modal listing only device names plus 'No adapter'."""
+
+    def __init__(self, on_device_chosen, **kwargs):
+        super().__init__(auto_dismiss=False, size_hint=(0.65, 0.72), **kwargs)
+        self.on_device_chosen = on_device_chosen
+
+        root = BoxLayout(orientation="vertical", padding=16, spacing=12)
+        with root.canvas.before:
+            Color(0.07, 0.09, 0.14, 0.98)
+            self._bg = Rectangle(pos=root.pos, size=root.size)
+        root.bind(pos=self._sync_bg, size=self._sync_bg)
+
+        title = Label(
+            text="Select Bluetooth Device",
+            font_size="22sp",
+            bold=True,
+            size_hint_y=None,
+            height=44,
+            color=(1, 1, 1, 1),
+        )
+        root.add_widget(title)
+
+        scroll = ScrollView(size_hint=(1, 1))
+        self.list_box = BoxLayout(
+            orientation="vertical",
+            size_hint_y=None,
+            spacing=8,
+        )
+        self.list_box.bind(minimum_height=self.list_box.setter("height"))
+        scroll.add_widget(self.list_box)
+        root.add_widget(scroll)
+
+        refresh_btn = Button(
+            text="Refresh Paired Devices",
+            size_hint_y=None,
+            height=54,
+            font_size="18sp",
+            background_color=(0.18, 0.32, 0.48, 1),
+        )
+        refresh_btn.bind(on_release=lambda *_a: self.populate())
+        root.add_widget(refresh_btn)
+
+        self.add_widget(root)
+        self.populate()
+
+    def _sync_bg(self, instance, *_args):
+        self._bg.pos = instance.pos
+        self._bg.size = instance.size
+
+    def _add_choice_button(self, label_text, mac_addr, is_no_adapter=False):
+        btn = Button(
+            text=label_text,
+            font_size="20sp",
+            bold=True,
+            size_hint_y=None,
+            height=68,
+            background_color=(0.24, 0.20, 0.14, 1)
+            if is_no_adapter
+            else (0.12, 0.22, 0.34, 1),
+            color=(1, 1, 1, 1),
+        )
+        btn.bind(
+            on_release=lambda _b, name=label_text, mac=mac_addr: self._select(name, mac)
+        )
+        self.list_box.add_widget(btn)
+
+    def populate(self):
+        self.list_box.clear_widgets()
+        self._add_choice_button(NO_ADAPTER_LABEL, None, is_no_adapter=True)
+
+        paired = get_paired_bluetooth_devices()
+        if not paired:
+            self.list_box.add_widget(
+                Label(
+                    text="No paired devices found.\nPair your device in Android Bluetooth settings, or choose No adapter.",
+                    font_size="16sp",
+                    halign="center",
+                    valign="middle",
+                    size_hint_y=None,
+                    height=110,
+                )
+            )
+            return
+
+        for device_name, mac_addr in paired:
+            self._add_choice_button(device_name, mac_addr, is_no_adapter=False)
+
+    def _select(self, name, mac):
+        self.dismiss()
+        if callable(self.on_device_chosen):
+            self.on_device_chosen(name, mac)
 
 
 class LoggingSwitch(ButtonBehavior, Widget):
@@ -407,7 +600,7 @@ class AndroidGpsTracker:
                 or self._ctx.checkSelfPermission(self.COARSE) == 0
             )
         except Exception:
-            return True  # cannot check -> just try
+            return True
 
     def _apply_location(self, loc, now_m):
         with self._lock:
@@ -430,7 +623,6 @@ class AndroidGpsTracker:
             pass
 
     def _start_updates(self):
-        """Ask Android to actually run the GPS (getLastKnownLocation alone never does)."""
         if self._updates_started or self._lm is None or _LocListener is None:
             return
         try:
@@ -474,7 +666,6 @@ class AndroidGpsTracker:
         if fresh:
             return
 
-        # Fallback: a recent (< 5 min) cached fix from any provider
         loc = None
         for provider in ("gps", "network", "passive"):
             try:
@@ -682,7 +873,7 @@ class NavigationBoxWidget(FloatLayout):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.current_pos = None  # unknown until the first GPS fix
+        self.current_pos = None
         self.prev_pos = None
         self._route_error = ""
         self._dest_name = ""
@@ -695,7 +886,6 @@ class NavigationBoxWidget(FloatLayout):
         self.street_status = "loading streets..."
         self._summary_text = "Free Cruise"
 
-        # Bottom navigation guidance panel (225px, three rows: distance / street / meta)
         self.hud_box = BoxLayout(
             orientation="horizontal",
             spacing=12,
@@ -891,7 +1081,6 @@ class NavigationBoxWidget(FloatLayout):
         self._redraw_map()
 
     def update_visual_hud(self):
-        # No destination selected -> Free Drive mode
         if not self.has_destination:
             self.turn_icon.set_maneuver("radar")
             self.guidance_main_lbl.text = "Free Drive"
@@ -904,7 +1093,6 @@ class NavigationBoxWidget(FloatLayout):
             self.meta_top_lbl.text = "GPS"
             return
 
-        # Destination chosen but route not (yet) available
         if not self.route_steps:
             self.turn_icon.set_maneuver("radar")
             self.meta_top_lbl.text = f"To: {self._dest_name}"
@@ -1003,7 +1191,6 @@ class NavigationBoxWidget(FloatLayout):
         )
         origin = sliced[0] if len(sliced) >= 2 else self.current_pos
 
-        # Route direction defines heading so initial segment points straight UP (+Y)
         if len(sliced) >= 2:
             target_pt = sliced[1]
             for candidate in sliced[1:]:
@@ -1017,16 +1204,13 @@ class NavigationBoxWidget(FloatLayout):
         sin_h = math.sin(self.current_heading)
 
         def to_track_up(pt):
-            # dx = East (m), dy = North (m)
             dx = (pt[0] - origin[0]) * 111320.0 * cos_lat
             dy = (pt[1] - origin[1]) * 110540.0
-            # Clockwise rotation by heading aligns travel direction with +Y (up on screen)
             rot_x = dx * cos_h - dy * sin_h
             rot_y = dx * sin_h + dy * cos_h
             return car_sx + rot_x * px_per_meter, car_sy + rot_y * px_per_meter
 
         with self.canvas.after:
-            # 1. Nearby streets, feathered smoothly outward
             for way in self.nearby_streets:
                 geom = way.get("geometry") or []
                 if len(geom) < 2:
@@ -1063,7 +1247,6 @@ class NavigationBoxWidget(FloatLayout):
                             joint="round",
                         )
 
-            # 2. Route ribbon ahead for the configured look-ahead distance
             if len(sliced) >= 2:
                 ribbon_pts = []
                 for pt in sliced:
@@ -1081,7 +1264,6 @@ class NavigationBoxWidget(FloatLayout):
                 Color(0.22, 0.74, 0.97, 1.0)
                 Ellipse(pos=(end_sx - 9, end_sy - 9), size=(18, 18))
 
-            # 3. Directional car arrow (always straight ahead in track-up)
             self._draw_car_arrow(car_sx, car_sy)
 
 
@@ -1226,7 +1408,6 @@ class RpmGaugeWidget(Widget):
         return pts
 
     def _redraw_static(self, *_args):
-        """Drawn only when widget position or size changes."""
         self.canvas.before.clear()
         if self.width <= 10 or self.height <= 10:
             return
@@ -1298,7 +1479,6 @@ class RpmGaugeWidget(Widget):
         self._redraw_dynamic()
 
     def _redraw_dynamic(self, *_args):
-        """Drawn on RPM, gear, or shift-flash changes."""
         self.canvas.after.clear()
         if self.width <= 10 or self.height <= 10:
             return
@@ -1406,12 +1586,14 @@ class DashboardRoot(FloatLayout):
         on_toggle_log=None,
         on_select_destination=None,
         on_clear_route=None,
+        on_open_bt_picker=None,
         get_current_pos=None,
         **kwargs,
     ):
         super().__init__(**kwargs)
         self.on_select_destination = on_select_destination
         self.on_clear_route = on_clear_route
+        self.on_open_bt_picker = on_open_bt_picker
         self.get_current_pos = get_current_pos or (lambda: None)
         self._suppress_search = False
 
@@ -1426,7 +1608,6 @@ class DashboardRoot(FloatLayout):
         )
         self.add_widget(self.nav_widget)
 
-        # Top-left LoggingSwitch (330, 150)
         self.log_toggle = LoggingSwitch(
             on_toggle=on_toggle_log,
             pos_hint={"x": 0.03, "top": 0.96},
@@ -1434,7 +1615,6 @@ class DashboardRoot(FloatLayout):
         self.log_toggle.active = True
         self.add_widget(self.log_toggle)
 
-        # Bigger address input right next to the toggle, matching its 120px height
         self.search_row = BoxLayout(
             orientation="horizontal",
             spacing=6,
@@ -1454,8 +1634,6 @@ class DashboardRoot(FloatLayout):
         )
         self.dest_input.bind(text=self._on_search_text, on_text_validate=self._on_search_enter)
 
-        # Only the red "End" button remains; the column is collapsed (width 0)
-        # until a destination is chosen, so the input gets the full row.
         self.side_btns = BoxLayout(
             orientation="vertical",
             size_hint=(None, 1),
@@ -1519,12 +1697,19 @@ class DashboardRoot(FloatLayout):
         self.unit_label.bind(size=self._sync_text_size)
         self.add_widget(self.unit_label)
 
+        # Small bottom-left Bluetooth icon button + status text beside it
+        self.bt_btn = BluetoothIconButton(
+            on_click=self._on_bt_icon_clicked,
+            pos_hint={"x": 0.025, "y": 0.02},
+        )
+        self.add_widget(self.bt_btn)
+
         self.status_label = Label(
-            text="Starting Fast Logger (7E0)...\nEnsure key & kill-switch are ON.",
+            text="Initializing...",
             font_size="10sp",
             color=(0.72, 0.76, 0.80, 1),
-            size_hint=(0.44, 0.11),
-            pos_hint={"x": 0.03, "y": 0.015},
+            size_hint=(0.40, 0.11),
+            pos_hint={"x": 0.075, "y": 0.015},
             halign="left",
             valign="bottom",
         )
@@ -1569,7 +1754,6 @@ class DashboardRoot(FloatLayout):
         self.air_temp_label.bind(size=self._sync_text_size)
         self.add_widget(self.air_temp_label)
 
-        # Autocomplete suggestions dropdown directly below the search bar
         self.suggestions_box = BoxLayout(
             orientation="vertical",
             spacing=4,
@@ -1602,7 +1786,6 @@ class DashboardRoot(FloatLayout):
         self._search_timer = None
         self._search_seq = 0
 
-        # Keep search bar + suggestions glued to the (bigger) logging switch
         self.log_toggle.bind(pos=self._layout_top_row, size=self._layout_top_row)
         self.search_row.bind(pos=self._layout_top_row, size=self._layout_top_row)
         self.suggestions_box.bind(size=self._layout_top_row)
@@ -1611,6 +1794,10 @@ class DashboardRoot(FloatLayout):
         self.search_row.bind(pos=self._layout_navigation_hud, size=self._layout_navigation_hud)
         self.nav_widget.bind(pos=self._layout_navigation_hud, size=self._layout_navigation_hud)
         Clock.schedule_once(self._layout_navigation_hud, 0)
+
+    def _on_bt_icon_clicked(self):
+        if callable(self.on_open_bt_picker):
+            self.on_open_bt_picker()
 
     def _layout_top_row(self, *_args):
         self.search_row.x = self.log_toggle.right + 14
@@ -1668,14 +1855,6 @@ class DashboardRoot(FloatLayout):
         if len(query) >= 2:
             self._search_seq += 1
             self._start_photon_search(query, auto_first=True, seq=self._search_seq)
-
-    def _on_clear_clicked(self, *_args):
-        self._suppress_search = True
-        try:
-            self.dest_input.text = ""
-        finally:
-            self._suppress_search = False
-        self._hide_suggestions()
 
     def _on_end_route_clicked(self, *_args):
         self._suppress_search = True
@@ -1864,7 +2043,15 @@ class DucatiFastLoggerApp(App):
     def build(self):
         self.logging_enabled = True
         self.destination_lonlat = None
-        self.active_pos = None  # set by the first GPS fix
+        self.active_pos = None
+
+        # Runtime state for selected Bluetooth adapter
+        self.selected_mac = None
+        self.selected_device_name = None
+        self.no_adapter_selected = False
+        self._bt_session_id = 0
+        self._store = JsonStore(os.path.join(self.user_data_dir, "bluetooth_device.json"))
+
         self._osrm_lock = threading.Lock()
         self._last_osrm_fetch = 0.0
         self._overpass_lock = threading.Lock()
@@ -1876,6 +2063,7 @@ class DucatiFastLoggerApp(App):
             on_toggle_log=self.set_logging_enabled,
             on_select_destination=self.on_destination_selected,
             on_clear_route=self.on_route_cleared,
+            on_open_bt_picker=self.open_bluetooth_picker,
             get_current_pos=lambda: self.active_pos,
         )
         self.status_label = self.root_ui.status_label
@@ -1883,11 +2071,97 @@ class DucatiFastLoggerApp(App):
         self.running = True
         Clock.schedule_interval(self._gps_tick, 1.0)
         Clock.schedule_interval(self._update_clock, 0.5)
-        threading.Thread(target=self.log_loop, daemon=True).start()
         return self.root_ui
 
+    def _request_android_permissions(self):
+        if autoclass is None:
+            return
+        try:
+            from android.permissions import Permission, request_permissions
+
+            perms = [Permission.ACCESS_FINE_LOCATION, Permission.ACCESS_COARSE_LOCATION]
+            for perm_name in ("BLUETOOTH_CONNECT", "BLUETOOTH_SCAN"):
+                if hasattr(Permission, perm_name):
+                    perms.append(getattr(Permission, perm_name))
+            request_permissions(perms)
+        except Exception:
+            pass
+
+    def _sync_bt_icon_state(self):
+        self.root_ui.bt_btn.has_device = bool(self.selected_mac)
+
+    def _start_bt_session(self):
+        """Increment session ID so any previous socket loop exits cleanly, then start a new one."""
+        self._bt_session_id += 1
+        session_id = self._bt_session_id
+        self._sync_bt_icon_state()
+        threading.Thread(
+            target=self.log_loop,
+            args=(session_id,),
+            daemon=True,
+        ).start()
+
+    def on_start(self):
+        self._request_android_permissions()
+        try:
+            PythonActivity = autoclass("org.kivy.android.PythonActivity")
+            WindowManager_LayoutParams = autoclass("android.view.WindowManager$LayoutParams")
+            PythonActivity.mActivity.getWindow().addFlags(
+                WindowManager_LayoutParams.FLAG_KEEP_SCREEN_ON
+            )
+        except Exception:
+            pass
+
+        if self._store.exists("bt_device"):
+            entry = self._store.get("bt_device")
+            saved_no_adapter = bool(entry.get("no_adapter", False))
+            saved_mac = (entry.get("mac") or "").strip()
+            saved_name = (entry.get("name") or "").strip()
+
+            if saved_no_adapter:
+                self.no_adapter_selected = True
+                self.selected_mac = None
+                self.selected_device_name = NO_ADAPTER_LABEL
+                self._start_bt_session()
+                return
+
+            if saved_mac:
+                self.no_adapter_selected = False
+                self.selected_mac = saved_mac
+                self.selected_device_name = saved_name or "Paired Device"
+                self._start_bt_session()
+                return
+
+        self.open_bluetooth_picker()
+
+    def open_bluetooth_picker(self):
+        modal = BluetoothPickerModal(on_device_chosen=self._on_bluetooth_device_chosen)
+        modal.open()
+
+    def _on_bluetooth_device_chosen(self, device_name, mac_address):
+        if mac_address:
+            self.no_adapter_selected = False
+            self.selected_mac = mac_address
+            self.selected_device_name = device_name
+            self._store.put(
+                "bt_device",
+                no_adapter=False,
+                name=device_name,
+                mac=mac_address,
+            )
+        else:
+            self.no_adapter_selected = True
+            self.selected_mac = None
+            self.selected_device_name = NO_ADAPTER_LABEL
+            self._store.put(
+                "bt_device",
+                no_adapter=True,
+                name=NO_ADAPTER_LABEL,
+                mac="",
+            )
+        self._start_bt_session()
+
     def _gps_tick(self, _dt):
-        """Poll GPS on the UI clock so it works even if Bluetooth is not connected."""
         self.gps.poll_if_due(interval_s=1.0)
         snap = self.gps.snapshot()
         nav = self.root_ui.nav_widget
@@ -1897,6 +2171,10 @@ class DucatiFastLoggerApp(App):
             self.refresh_nearby_streets(self.active_pos)
             self.trigger_osrm_fetch(self.active_pos)
             nav.update_position(self.active_pos)
+        elif self.no_adapter_selected:
+            self.update_ui(
+                f"BT: {NO_ADAPTER_LABEL} | GPS: {snap['status']} (tap BT icon to change)"
+            )
 
     def _update_clock(self, _dt):
         self.root_ui.clock_label.text = datetime.now().strftime("%H:%M")
@@ -2016,81 +2294,58 @@ class DucatiFastLoggerApp(App):
             err_msg = type(exc).__name__
             Clock.schedule_once(lambda _dt: self.root_ui.nav_widget.set_osrm_error(err_msg))
 
-    def on_start(self):
-        try:
-            from android.permissions import Permission, request_permissions
-
-            request_permissions(
-                [Permission.ACCESS_FINE_LOCATION, Permission.ACCESS_COARSE_LOCATION]
-            )
-        except Exception:
-            pass
-        if autoclass is None:
-            return
-        try:
-            PythonActivity = autoclass("org.kivy.android.PythonActivity")
-            WindowManager_LayoutParams = autoclass(
-                "android.view.WindowManager$LayoutParams"
-            )
-            PythonActivity.mActivity.getWindow().addFlags(
-                WindowManager_LayoutParams.FLAG_KEEP_SCREEN_ON
-            )
-        except Exception:
-            pass
-
     def update_ui(self, msg):
         Clock.schedule_once(lambda dt: setattr(self.status_label, "text", msg))
 
     def update_dashboard_values(
-            self, rpm_raw, spd_raw, gear="N", temp_val="", air_val=""
+        self, rpm_raw, spd_raw, gear="N", temp_val="", air_val=""
+    ):
+        spd_str = "0" if spd_raw in ("", None) else str(spd_raw)
+
+        rpm_val = 0.0
+        if rpm_raw not in ("", None):
+            try:
+                num = float(rpm_raw)
+                rpm_val = num / 1000.0 if num > 100.0 else num
+            except (ValueError, TypeError):
+                rpm_val = 0.0
+
+        if (
+            spd_str == getattr(self, "_ui_last_spd", None)
+            and gear == getattr(self, "_ui_last_gear", None)
+            and temp_val == getattr(self, "_ui_last_temp", None)
+            and air_val == getattr(self, "_ui_last_air", None)
+            and abs(rpm_val - getattr(self, "_ui_last_rpm", -1.0)) <= 0.025
         ):
-            spd_str = "0" if spd_raw in ("", None) else str(spd_raw)
+            return
 
-            rpm_val = 0.0
-            if rpm_raw not in ("", None):
-                try:
-                    num = float(rpm_raw)
-                    rpm_val = num / 1000.0 if num > 100.0 else num
-                except (ValueError, TypeError):
-                    rpm_val = 0.0
+        self._ui_last_spd = spd_str
+        self._ui_last_gear = gear
+        self._ui_last_temp = temp_val
+        self._ui_last_air = air_val
+        self._ui_last_rpm = rpm_val
 
-            # Skip scheduling UI work if nothing changed meaningfully (0.025 = 25 RPM)
-            if (
-                spd_str == getattr(self, "_ui_last_spd", None)
-                and gear == getattr(self, "_ui_last_gear", None)
-                and temp_val == getattr(self, "_ui_last_temp", None)
-                and air_val == getattr(self, "_ui_last_air", None)
-                and abs(rpm_val - getattr(self, "_ui_last_rpm", -1.0)) <= 0.025
-            ):
-                return
+        def _apply(_dt):
+            if self.root_ui.speed_label.text != spd_str:
+                self.root_ui.speed_label.text = spd_str
 
-            self._ui_last_spd = spd_str
-            self._ui_last_gear = gear
-            self._ui_last_temp = temp_val
-            self._ui_last_air = air_val
-            self._ui_last_rpm = rpm_val
+            if abs(self.root_ui.rpm_gauge.rpm_x1000 - rpm_val) > 0.025:
+                self.root_ui.rpm_gauge.rpm_x1000 = rpm_val
 
-            def _apply(_dt):
-                if self.root_ui.speed_label.text != spd_str:
-                    self.root_ui.speed_label.text = spd_str
+            if self.root_ui.rpm_gauge.gear != gear:
+                self.root_ui.rpm_gauge.gear = gear
 
-                if abs(self.root_ui.rpm_gauge.rpm_x1000 - rpm_val) > 0.025:
-                    self.root_ui.rpm_gauge.rpm_x1000 = rpm_val
+            if temp_val not in ("", None) and temp_val != "":
+                temp_str = f"{temp_val} °C"
+                if self.root_ui.temp_value_label.text != temp_str:
+                    self.root_ui.temp_value_label.text = temp_str
 
-                if self.root_ui.rpm_gauge.gear != gear:
-                    self.root_ui.rpm_gauge.gear = gear
+            if air_val not in ("", None) and air_val != "":
+                air_str = f"Air {air_val} °C"
+                if self.root_ui.air_temp_label.text != air_str:
+                    self.root_ui.air_temp_label.text = air_str
 
-                if temp_val not in ("", None) and temp_val != "":
-                    temp_str = f"{temp_val} °C"
-                    if self.root_ui.temp_value_label.text != temp_str:
-                        self.root_ui.temp_value_label.text = temp_str
-
-                if air_val not in ("", None) and air_val != "":
-                    air_str = f"Air {air_val} °C"
-                    if self.root_ui.air_temp_label.text != air_str:
-                        self.root_ui.air_temp_label.text = air_str
-
-            Clock.schedule_once(_apply)
+        Clock.schedule_once(_apply)
 
     def send_cmd(self, in_s, out_s, cmd, wait=0.025, timeout=0.4):
         out_s.write((cmd + "\r").encode("ascii"))
@@ -2122,7 +2377,7 @@ class DucatiFastLoggerApp(App):
             if not m:
                 continue
             try:
-                data_bytes = int(m.group(1), 16) - 2  # minus service (61) and PID bytes
+                data_bytes = int(m.group(1), 16) - 2
                 data_hex = m.group(3)
                 if data_bytes > 0 and len(data_hex) >= data_bytes * 2:
                     data_hex = data_hex[: data_bytes * 2]
@@ -2130,11 +2385,19 @@ class DucatiFastLoggerApp(App):
             except ValueError:
                 pass
 
-    def log_loop(self):
+    def log_loop(self, session_id):
+        if self.no_adapter_selected or not self.selected_mac:
+            self.update_ui(
+                f"Bluetooth: {NO_ADAPTER_LABEL} (GPS & navigation active; tap BT icon to select)"
+            )
+            return
+
         if autoclass is None:
             self.update_ui("Desktop / non-Android mode: Bluetooth SPP skipped.")
             return
 
+        target_mac = self.selected_mac
+        target_name = self.selected_device_name or "Paired Device"
         sock = None
         in_s = None
         out_s = None
@@ -2143,7 +2406,7 @@ class DucatiFastLoggerApp(App):
             BluetoothAdapter = autoclass("android.bluetooth.BluetoothAdapter")
             UUID = autoclass("java.util.UUID")
             Integer = autoclass("java.lang.Integer")
-            dev = BluetoothAdapter.getDefaultAdapter().getRemoteDevice(MAC_ADDRESS)
+            dev = BluetoothAdapter.getDefaultAdapter().getRemoteDevice(target_mac)
 
             try:
                 sock = dev.createInsecureRfcommSocketToServiceRecord(
@@ -2158,7 +2421,7 @@ class DucatiFastLoggerApp(App):
             in_s = sock.getInputStream()
             out_s = sock.getOutputStream()
 
-            self.update_ui("Connected! Initializing Marelli 7SM (7E0)...")
+            self.update_ui(f"Connected to {target_name}! Initializing Marelli 7SM (7E0)...")
             for cmd, d in [
                 ("ATZ", 0.6),
                 ("ATE0", 0.1),
@@ -2224,8 +2487,7 @@ class DucatiFastLoggerApp(App):
                 rw = csv.writer(rf)
                 rw.writerow(["Timestamp_ms", "Time_s", "Cycle", "Cmd", "Reply"])
 
-                while self.running:
-
+                while self.running and session_id == self._bt_session_id:
                     if cycle % 15 == 0:
                         self.send_cmd(in_s, out_s, "021001", wait=0.03)
 
@@ -2369,19 +2631,18 @@ class DucatiFastLoggerApp(App):
                             else gps_snap["status"]
                         )
                         self.update_ui(
-                            f"FAST LOGGING [{log_state}] ({hz} Hz | {ts_ms})\n"
-                            f"Folder: {script_dir}\n\n"
+                            f"[{target_name}] [{log_state}] ({hz} Hz | {ts_ms})\n"
                             f"RPM: {rpm} | Spd: {spd} km/h | Gear: {gear}\n"
                             f"TPS: {tps}% | Grip: {aps}% | Air: {air_temp}°C\n"
                             f"Inj*: {inj1} | Oil: {oil_temp}°C | T1: {stft1}% | T2: {stft2}%\n"
                             f"O2: {o2_1}/{o2_2} | Clt89: {clutch} | Neu81: {neutral}\n"
-                            f"GPS: {gps_txt}\n\n"
-                            f"File: hypermotard_fastlog_{ts}.csv"
+                            f"GPS: {gps_txt} | File: hypermotard_fastlog_{ts}.csv"
                         )
                     cycle += 1
 
         except Exception as e:
-            self.update_ui(f"Error:\n{e}")
+            if session_id == self._bt_session_id:
+                self.update_ui(f"Error ({target_name}):\n{e}")
         finally:
             if in_s and out_s:
                 try:
@@ -2397,6 +2658,7 @@ class DucatiFastLoggerApp(App):
 
     def on_stop(self):
         self.running = False
+        self._bt_session_id += 1
 
 
 if __name__ == "__main__":
