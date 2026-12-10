@@ -39,6 +39,8 @@ hypermotard_fastlog_YYYYMMDD_HHMMSS.csv
 
 ![til](./assets/Code_Generated_Image.gif)
 
+Android app APK now available in the release! 
+
 Quick setup (Pydroid 3 on Android)
 
 1. Install the app
