@@ -76,6 +76,138 @@ GEAR_RATIOS = (
 )
 
 
+# ---------------------------------------------------------------------------
+# CSV output that works on desktop, in Pydroid 3 and in the compiled APK
+# ---------------------------------------------------------------------------
+def _is_android():
+    # Set both inside a buildozer APK and inside Pydroid 3
+    return "ANDROID_ARGUMENT" in os.environ or "ANDROID_ROOT" in os.environ
+
+
+class CsvSink:
+    """File-like object (write/flush/close) usable with csv.writer.
+
+    Picks the best destination for the current environment:
+      1) Compiled APK, Android 10+: public Downloads folder via MediaStore
+      2) Pydroid 3 / older Android:  /storage/emulated/0/Download
+      3) Android fallback:           the app's private user_data_dir
+      4) Desktop:                    the folder of this script (as before)
+    After creation, `.location` tells where the file ended up.
+    """
+
+    def __init__(self, filename):
+        self.filename = filename
+        self.location = ""
+        self._stream = None  # Java OutputStream (MediaStore)
+        self._fh = None  # normal Python file handle
+        self._JString = None
+        self._open()
+
+    # -- destinations -------------------------------------------------------
+    def _open_mediastore(self):
+        if autoclass is None:
+            raise RuntimeError("pyjnius not available")
+        Build = autoclass("android.os.Build")
+        if Build.VERSION.SDK_INT < 29:
+            raise RuntimeError("MediaStore Downloads needs Android 10+")
+
+        # Does not exist inside Pydroid 3 -> raises -> next fallback is used
+        PythonActivity = autoclass("org.kivy.android.PythonActivity")
+        activity = PythonActivity.mActivity
+        if activity is None:
+            raise RuntimeError("No activity")
+
+        ContentValues = autoclass("android.content.ContentValues")
+        MediaStore = autoclass("android.provider.MediaStore")
+        Environment = autoclass("android.os.Environment")
+        JString = autoclass("java.lang.String")
+
+        resolver = activity.getContentResolver()
+        values = ContentValues()
+        values.put("_display_name", self.filename)
+        values.put("mime_type", "text/csv")
+        values.put("relative_path", Environment.DIRECTORY_DOWNLOADS)
+
+        uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        if uri is None:
+            raise RuntimeError("MediaStore insert failed")
+        stream = resolver.openOutputStream(uri)
+        if stream is None:
+            raise RuntimeError("MediaStore openOutputStream failed")
+
+        self._JString = JString
+        self._stream = stream
+        self.location = "Downloads/" + self.filename
+
+    def _open_plain(self, directory):
+        os.makedirs(directory, exist_ok=True)
+        path = os.path.join(directory, self.filename)
+        self._fh = open(path, "w", newline="", encoding="utf-8")
+        self.location = path
+
+    def _open(self):
+        if _is_android():
+            try:
+                self._open_mediastore()
+                return
+            except Exception as e:
+                print("CsvSink: MediaStore failed:", e)
+
+            for folder in ("/storage/emulated/0/Download", "/sdcard/Download"):
+                try:
+                    self._open_plain(folder)
+                    return
+                except Exception as e:
+                    print("CsvSink: direct save to", folder, "failed:", e)
+
+            try:
+                app = App.get_running_app()
+                if app:
+                    self._open_plain(app.user_data_dir)
+                    return
+            except Exception as e:
+                print("CsvSink: user_data_dir failed:", e)
+
+        # Desktop (or last resort): next to this script, like before
+        self._open_plain(os.path.dirname(os.path.abspath(__file__)))
+
+    # -- file-like interface ------------------------------------------------
+    def write(self, text):
+        if self._stream is not None:
+            self._stream.write(self._JString(text).getBytes("UTF-8"))
+        else:
+            self._fh.write(text)
+        return len(text)
+
+    def flush(self):
+        try:
+            if self._stream is not None:
+                self._stream.flush()
+            elif self._fh is not None:
+                self._fh.flush()
+        except Exception:
+            pass
+
+    def close(self):
+        try:
+            if self._stream is not None:
+                self._stream.flush()
+                self._stream.close()
+            elif self._fh is not None:
+                self._fh.close()
+        except Exception:
+            pass
+        self._stream = None
+        self._fh = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.close()
+        return False
+
+
 def get_paired_bluetooth_devices():
     """Return a list of (name, mac_or_none) tuples for already-paired devices."""
     if autoclass is None:
@@ -2443,8 +2575,8 @@ class DucatiFastLoggerApp(App):
                 in_s.read()
 
             ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-            script_dir = os.path.dirname(os.path.abspath(__file__))
-            csv_path = os.path.join(script_dir, f"hypermotard_fastlog_{ts}.csv")
+            csv_name = f"hypermotard_fastlog_{ts}.csv"
+            raw_name = f"hypermotard_fastlog_{ts}_raw.csv"
 
             headers = [
                 "Timestamp_ms",
@@ -2478,10 +2610,9 @@ class DucatiFastLoggerApp(App):
             air_temp = ""
             latest = {}
 
-            raw_path = csv_path.replace(".csv", "_raw.csv")
-            with open(csv_path, "w", newline="", encoding="utf-8") as f, open(
-                raw_path, "w", newline="", encoding="utf-8"
-            ) as rf:
+            with CsvSink(csv_name) as f, CsvSink(raw_name) as rf:
+                csv_path = f.location
+                self.update_ui(f"Logging file: {csv_path}")
                 w = csv.writer(f)
                 w.writerow(headers)
                 rw = csv.writer(rf)
@@ -2636,7 +2767,7 @@ class DucatiFastLoggerApp(App):
                             f"TPS: {tps}% | Grip: {aps}% | Air: {air_temp}°C\n"
                             f"Inj*: {inj1} | Oil: {oil_temp}°C | T1: {stft1}% | T2: {stft2}%\n"
                             f"O2: {o2_1}/{o2_2} | Clt89: {clutch} | Neu81: {neutral}\n"
-                            f"GPS: {gps_txt} | File: hypermotard_fastlog_{ts}.csv"
+                            f"GPS: {gps_txt} | File: {csv_path}"
                         )
                     cycle += 1
 
