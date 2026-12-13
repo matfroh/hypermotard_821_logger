@@ -1,0 +1,1863 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <title>Ducati Hypermotard 821 — Local Telemetry & AFR Dashboard</title>
+
+  <!-- Leaflet for OpenStreetMap GPS Route -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <!-- Plotly.js for 2D Charts, Heatmaps & 3D AFR Surfaces -->
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" crossorigin=""></script>
+
+  <style>
+    :root {
+      --bg: #0f1115;
+      --surface: #171a21;
+      --surface-2: #1f242e;
+      --border: #2c3340;
+      --text: #eef1f6;
+      --muted: #9aa4b2;
+      --red: #d92b2b;
+      --red-soft: rgba(217, 43, 43, 0.14);
+      --blue: #1f6feb;
+      --green: #2ea043;
+      --amber: #d29922;
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    header {
+      background: linear-gradient(135deg, #171a21 0%, #1d1518 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 18px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-badge {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: var(--red);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 16px;
+      letter-spacing: 0.5px;
+      color: #fff;
+      box-shadow: 0 4px 14px rgba(217, 43, 43, 0.35);
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 1.15rem;
+      font-weight: 700;
+    }
+
+    .brand p {
+      margin: 2px 0 0;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .privacy-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(46, 160, 67, 0.12);
+      border: 1px solid rgba(46, 160, 67, 0.35);
+      color: #7ee787;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+
+    .container {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 20px 24px 48px;
+    }
+
+    .upload-panel {
+      background: var(--surface);
+      border: 2px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 26px 24px;
+      text-align: center;
+      transition: border-color 0.2s, background 0.2s;
+      margin-bottom: 20px;
+    }
+
+    .upload-panel.dragover {
+      border-color: var(--red);
+      background: var(--red-soft);
+    }
+
+    .upload-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 12px;
+      margin-top: 14px;
+    }
+
+    button, .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.08s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+
+    button:hover {
+      background: #282f3c;
+      border-color: #465064;
+    }
+
+    button:active {
+      transform: translateY(1px);
+    }
+
+    .btn-primary {
+      background: var(--red);
+      border-color: var(--red);
+      color: #fff;
+    }
+
+    .btn-primary:hover {
+      background: #c22323;
+      border-color: #c22323;
+    }
+
+    .upload-hint {
+      font-size: 0.84rem;
+      color: var(--muted);
+      margin: 8px 0 0;
+    }
+
+    .schema-bar {
+      display: none;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 16px;
+      margin-bottom: 18px;
+      font-size: 0.84rem;
+    }
+
+    .col-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .tag {
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.76rem;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+    }
+
+    .tag.ok {
+      border-color: rgba(46, 160, 67, 0.45);
+      background: rgba(46, 160, 67, 0.12);
+      color: #7ee787;
+    }
+
+    .tag.aux {
+      border-color: rgba(31, 111, 235, 0.45);
+      background: rgba(31, 111, 235, 0.12);
+      color: #79c0ff;
+    }
+
+    .tag.missing {
+      border-color: rgba(210, 153, 34, 0.45);
+      background: rgba(210, 153, 34, 0.1);
+      color: #e3b341;
+    }
+
+    .stats-grid {
+      display: none;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+    }
+
+    .stat-label {
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+
+    .stat-value {
+      font-size: 1.35rem;
+      font-weight: 700;
+      margin-top: 4px;
+    }
+
+    .stat-sub {
+      font-size: 0.76rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .tabs {
+      display: none;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 12px;
+    }
+
+    .tab-btn {
+      padding: 8px 15px;
+      border-radius: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.88rem;
+    }
+
+    .tab-btn.active {
+      background: var(--red);
+      border-color: var(--red);
+      color: #fff;
+    }
+
+    .section-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      margin-bottom: 20px;
+    }
+
+    .section-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .section-header h2 {
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 700;
+    }
+
+    .section-header p {
+      margin: 3px 0 0;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .controls-row label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 5px 10px;
+      border-radius: 6px;
+    }
+
+    .controls-row input[type="number"],
+    .controls-row select {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 3px 6px;
+      font-size: 0.82rem;
+    }
+
+    .chart-box {
+      width: 100%;
+      min-height: 430px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+      gap: 16px;
+    }
+
+    @media (max-width: 640px) {
+      .grid-2 {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    #gps-map {
+      width: 100%;
+      height: 540px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #101318;
+    }
+
+    .map-wrap {
+      position: relative;
+    }
+
+    .map-colorbar {
+      position: absolute;
+      bottom: 24px;
+      right: 16px;
+      z-index: 1000;
+      background: rgba(15, 17, 21, 0.88);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.76rem;
+      color: var(--text);
+      backdrop-filter: blur(6px);
+      min-width: 160px;
+    }
+
+    .colorbar-gradient {
+      height: 10px;
+      border-radius: 4px;
+      margin: 6px 0 4px;
+      background: linear-gradient(to right,
+        rgb(0,0,128),
+        rgb(0,0,255),
+        rgb(0,255,255),
+        rgb(255,255,0),
+        rgb(255,0,0),
+        rgb(128,0,0)
+      );
+    }
+
+    .colorbar-ticks {
+      display: flex;
+      justify-content: space-between;
+      color: var(--muted);
+    }
+
+    .gear-badge {
+      background: rgba(255, 224, 102, 0.92);
+      color: #111;
+      font-weight: 800;
+      font-size: 11px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid #333;
+      white-space: nowrap;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+    }
+
+    .notice {
+      padding: 12px 14px;
+      border-radius: 8px;
+      background: rgba(210, 153, 34, 0.12);
+      border: 1px solid rgba(210, 153, 34, 0.4);
+      color: #f0c674;
+      font-size: 0.85rem;
+      margin-bottom: 14px;
+    }
+
+    .notice.info {
+      background: rgba(31, 111, 235, 0.12);
+      border-color: rgba(31, 111, 235, 0.4);
+      color: #9ecbff;
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-badge">821</div>
+      <div>
+        <h1>Hypermotard 821 Telemetry &amp; AFR Dashboard</h1>
+        <p>Client-side CSV analysis: RPM &amp; Speed, Virtual Road Dyno, OpenStreetMap GPS Route, and 3D AFR Maps</p>
+      </div>
+    </div>
+    <div class="privacy-pill">
+      <span>●</span> 100% Browser-Local — Nothing is uploaded to any server
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Upload / Dropzone -->
+    <section id="drop-zone" class="upload-panel">
+      <div style="font-size: 1.05rem; font-weight: 700;">Load a Logger CSV File</div>
+      <p class="upload-hint">
+        Click below or drag &amp; drop your <code>hypermotard_fastlog_*.csv</code> file.
+        Retains core columns (<code>Timestamp_ms</code>, <code>RPM</code>, <code>Speed_kmh</code>, <code>TPS_pct</code>, <code>Gear</code>, <code>GPS_Lat</code>, <code>GPS_Lon</code>) plus fuelling/throttle columns if present.
+      </p>
+      <div class="upload-actions">
+        <input id="csv-input" type="file" accept=".csv,text/csv" class="hidden" />
+        <button id="load-btn" class="btn-primary" type="button">Select Log CSV File…</button>
+        <button id="sample-btn" type="button">Load Built-in Sample Ride</button>
+      </div>
+      <div id="file-status" class="upload-hint" style="margin-top: 10px;"></div>
+    </section>
+
+    <!-- Detected Columns Bar -->
+    <section id="schema-bar" class="schema-bar">
+      <div><strong>File:</strong> <span id="file-name-label">—</span></div>
+      <div id="col-tags" class="col-tags"></div>
+    </section>
+
+    <!-- Summary KPI Cards -->
+    <section id="stats-grid" class="stats-grid"></section>
+
+    <!-- View Tabs -->
+    <nav id="tabs" class="tabs">
+      <button class="tab-btn active" data-tab="all" type="button">All Visualizations</button>
+      <button class="tab-btn" data-tab="timeline" type="button">1. RPM &amp; Speed</button>
+      <button class="tab-btn" data-tab="dyno" type="button">2. Virtual Dyno</button>
+      <button class="tab-btn" data-tab="gps" type="button">3. GPS Route (OSM)</button>
+      <button class="tab-btn" data-tab="afr" type="button">4. 3D AFR Maps</button>
+    </nav>
+
+    <!-- Dashboard Sections -->
+    <div id="dashboard" class="hidden">
+      <!-- 1. RPM & Speed -->
+      <section id="sec-timeline" class="section-card" data-section="timeline">
+        <div class="section-header">
+          <div>
+            <h2>1. Telemetry Timeline — RPM &amp; Vehicle Speed</h2>
+            <p>Dual-axis time series computed from <code>Timestamp_ms</code>, <code>RPM</code>, and <code>Speed_kmh</code>.</p>
+          </div>
+          <div class="controls-row">
+            <label><input id="toggle-tps-trace" type="checkbox" /> Overlay TPS %</label>
+          </div>
+        </div>
+        <div id="chart-timeline" class="chart-box"></div>
+      </section>
+
+      <!-- 2. Virtual Road Dyno -->
+      <section id="sec-dyno" class="section-card" data-section="dyno">
+        <div class="section-header">
+          <div>
+            <h2>2. Virtual Road Dyno — Estimated Crank Power (hp) &amp; Torque (Nm)</h2>
+            <p>Derived from acceleration <code>dv/dt</code>, aerodynamic drag, rolling resistance, and 10% drivetrain loss.</p>
+          </div>
+          <div class="controls-row">
+            <label>Mass (kg) <input id="dyno-mass" type="number" value="278" min="150" max="450" step="1" style="width:64px" /></label>
+            <label>CdA (m²) <input id="dyno-cda" type="number" value="0.56" min="0.2" max="1.2" step="0.01" style="width:60px" /></label>
+            <label>Loss (%) <input id="dyno-loss" type="number" value="10" min="0" max="25" step="1" style="width:52px" /></label>
+            <label>Gear
+              <select id="dyno-gear-select">
+                <option value="auto">Auto (Best Pull)</option>
+              </select>
+            </label>
+            <label>Gear Source
+              <select id="dyno-gear-source">
+                <option value="est">RPM/Speed Ratio</option>
+                <option value="logged">Logged Gear Col</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div id="dyno-notice" class="notice hidden"></div>
+        <div id="dyno-peaks" style="font-size: 0.9rem; font-weight: 600; margin-bottom: 8px;"></div>
+        <div id="chart-dyno" class="chart-box"></div>
+      </section>
+
+      <!-- 3. GPS Route on OpenStreetMap -->
+      <section id="sec-gps" class="section-card" data-section="gps">
+        <div class="section-header">
+          <div>
+            <h2>3. GPS Route on OpenStreetMap — Color-Coded Telemetry &amp; Gear Labels</h2>
+            <p>Interactive route from <code>GPS_Lat</code> / <code>GPS_Lon</code> with Start/End markers and gear change badges.</p>
+          </div>
+          <div class="controls-row">
+            <label>Map Style
+              <select id="gps-basemap">
+                <option value="auto">Auto (OSM on Web / Street on file://)</option>
+                <option value="osm">OpenStreetMap (GitHub Pages / localhost)</option>
+                <option value="opentopo">OpenTopoMap (OSM)</option>
+                <option value="esri_street">Esri Street (works on file://)</option>
+                <option value="esri_sat">Esri Satellite (works on file://)</option>
+              </select>
+            </label>
+            <label>Color by
+              <select id="gps-metric">
+                <option value="RPM">Engine RPM</option>
+                <option value="Speed_kmh">Speed (km/h)</option>
+                <option value="TPS_pct">TPS (%)</option>
+              </select>
+            </label>
+            <label><input id="gps-show-gears" type="checkbox" checked /> Show Gear Labels</label>
+            <button id="gps-fit-btn" type="button" style="padding: 5px 10px; font-size: 0.8rem;">Fit Route</button>
+          </div>
+        </div>
+        <div id="gps-notice" class="notice hidden"></div>
+        <div class="map-wrap">
+          <div id="gps-map"></div>
+          <div id="map-colorbar" class="map-colorbar hidden">
+            <div id="colorbar-title" style="font-weight:700;">Engine RPM</div>
+            <div class="colorbar-gradient"></div>
+            <div class="colorbar-ticks">
+              <span id="cb-min">0</span>
+              <span id="cb-mid">0</span>
+              <span id="cb-max">0</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. 3D AFR Maps -->
+      <section id="sec-afr" class="section-card" data-section="afr">
+        <div class="section-header">
+          <div>
+            <h2>4. 3D Estimated Base AFR Maps (RPM × TPS %)</h2>
+            <p>Closed-loop fuelling analysis (Cylinder 1 &amp; 2 from STFT trims, or Speed-Density MAP/Inj fallback).</p>
+          </div>
+          <div class="controls-row">
+            <label>Stoich AFR <input id="afr-stoich" type="number" value="14.7" min="12" max="16" step="0.1" style="width:58px" /></label>
+            <label>Min Oil (°C) <input id="afr-minoil" type="number" value="55" min="0" max="120" step="5" style="width:56px" /></label>
+            <label>Min Samples <input id="afr-minsamples" type="number" value="6" min="1" max="50" step="1" style="width:52px" /></label>
+            <label><input id="afr-fill-stoich" type="checkbox" checked /> Fill empty mesh with Stoich</label>
+          </div>
+        </div>
+        <div id="afr-notice" class="notice hidden"></div>
+        <div id="afr-3d-grid" class="grid-2">
+          <div id="chart-afr-3d-1" class="chart-box" style="min-height: 480px;"></div>
+          <div id="chart-afr-3d-2" class="chart-box" style="min-height: 480px;"></div>
+        </div>
+        <div id="afr-2d-grid" class="grid-2" style="margin-top: 16px;">
+          <div id="chart-afr-2d-1" class="chart-box" style="min-height: 360px;"></div>
+          <div id="chart-afr-2d-2" class="chart-box" style="min-height: 360px;"></div>
+        </div>
+        <div id="chart-coverage" class="chart-box" style="min-height: 340px; margin-top: 16px;"></div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    // =========================================================================
+    // Constants & Retained Column Schema
+    // =========================================================================
+    const CORE_COLUMNS = [
+      "Timestamp_ms",
+      "RPM",
+      "Speed_kmh",
+      "TPS_pct",
+      "Gear",
+      "GPS_Lat",
+      "GPS_Lon"
+    ];
+
+    // Auxiliary columns from DucatiFastLogger CSVs used by Dyno / 3D AFR notebooks
+    const AUX_COLUMNS = [
+      "Time_s",
+      "Twistgrip_pct",
+      "OilTemp_C",
+      "SlowPID",
+      "STFT1_pct",
+      "STFT2_pct",
+      "PID44_x0.01",
+      "PID57_raw",
+      "PID58_raw",
+      "MAP1_kPa",
+      "Inj1_ms"
+    ];
+
+    const GEAR_CENTERS = [8.7, 12.1, 15.3, 18.1, 20.5, 22.3];
+    const TPS_BINS = [11, 13, 14.5, 16, 20, 30, 65];
+    const TPS_LABELS = ["11-13", "13-14.5", "14.5-16", "16-20", "20-30", "30+"];
+    const TPS_MID = [12.0, 13.75, 15.25, 18.0, 25.0, 47.5];
+
+    const RPM_BINS = [0, 1500, 2000, 2500, 3000, 3500, 4500, 6000];
+    const RPM_LABELS = ["<1.5k", "1.5-2k", "2-2.5k", "2.5-3k", "3-3.5k", "3.5-4.5k", "4.5k+"];
+    const RPM_MID = [1000, 1750, 2250, 2750, 3250, 4000, 5250];
+
+    const DARK_PLOT_LAYOUT = {
+      paper_bgcolor: "#171a21",
+      plot_bgcolor: "#12151b",
+      font: { color: "#eef1f6", family: "-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif" },
+      margin: { t: 48, r: 64, b: 52, l: 64 }
+    };
+
+    let currentDataset = null;
+    let leafletMap = null;
+    let baseTileLayer = null;
+    let currentBasemapKey = null;
+    let routeLayerGroup = null;
+    let markerLayerGroup = null;
+
+    const BASEMAPS = {
+      osm: {
+        url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        options: {
+          maxZoom: 19,
+          referrerPolicy: "strict-origin-when-cross-origin",
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        }
+      },
+      opentopo: {
+        url: "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+        options: {
+          maxZoom: 17,
+          referrerPolicy: "strict-origin-when-cross-origin",
+          attribution: 'Map data: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, SRTM | Style: &copy; <a href="https://opentopomap.org">OpenTopoMap</a>'
+        }
+      },
+      esri_street: {
+        url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+        options: {
+          maxZoom: 19,
+          attribution: "Tiles &copy; Esri"
+        }
+      },
+      esri_sat: {
+        url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+        options: {
+          maxZoom: 19,
+          attribution: "Tiles &copy; Esri"
+        }
+      }
+    };
+
+    // =========================================================================
+    // CSV Parser (Zero-dependency, RFC-4180 compliant)
+    // =========================================================================
+    function parseCSVRows(text) {
+      const rows = [];
+      let row = [];
+      let field = "";
+      let inQuotes = false;
+
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (inQuotes) {
+          if (ch === '"') {
+            if (text[i + 1] === '"') {
+              field += '"';
+              i++;
+            } else {
+              inQuotes = false;
+            }
+          } else {
+            field += ch;
+          }
+        } else {
+          if (ch === '"') {
+            inQuotes = true;
+          } else if (ch === ",") {
+            row.push(field.trim());
+            field = "";
+          } else if (ch === "\r" || ch === "\n") {
+            if (ch === "\r" && text[i + 1] === "\n") i++;
+            row.push(field.trim());
+            if (row.length > 1 || row[0] !== "") rows.push(row);
+            row = [];
+            field = "";
+          } else {
+            field += ch;
+          }
+        }
+      }
+      if (field.length > 0 || row.length > 0) {
+        row.push(field.trim());
+        if (row.length > 1 || row[0] !== "") rows.push(row);
+      }
+      return rows;
+    }
+
+    function parseTimestampToMs(val) {
+      if (val === undefined || val === null || val === "") return NaN;
+      const num = Number(val);
+      if (Number.isFinite(num)) return num;
+      // Match "YYYY-MM-DD HH:MM:SS(.sss)" or ISO string
+      const m = String(val).match(
+        /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?/
+      );
+      if (m) {
+        const msFrac = m[7] ? Number((m[7] + "000").slice(0, 3)) : 0;
+        return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6], msFrac);
+      }
+      const parsed = Date.parse(val);
+      return Number.isFinite(parsed) ? parsed : NaN;
+    }
+
+    function toNum(v) {
+      if (v === undefined || v === null || v === "" || v === "NaN" || v === "nan") return NaN;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : NaN;
+    }
+
+    function buildDataset(csvText, fileName) {
+      const rawRows = parseCSVRows(csvText);
+      if (rawRows.length < 2) throw new Error("CSV file has no data rows.");
+
+      const headers = rawRows[0].map((h) => h.replace(/^\uFEFF/, "").trim());
+      const colIdx = {};
+      headers.forEach((h, idx) => { colIdx[h] = idx; });
+
+      const retainedSet = new Set([...CORE_COLUMNS, ...AUX_COLUMNS]);
+      const presentCore = CORE_COLUMNS.filter((c) => c in colIdx);
+      const missingCore = CORE_COLUMNS.filter((c) => !(c in colIdx));
+      const presentAux = AUX_COLUMNS.filter((c) => c in colIdx);
+
+      // Extract only retained columns
+      const rows = [];
+      let firstTsMs = NaN;
+
+      for (let r = 1; r < rawRows.length; r++) {
+        const line = rawRows[r];
+        if (line.length === 1 && line[0] === "") continue;
+
+        const get = (name) => (name in colIdx ? line[colIdx[name]] : undefined);
+        const rpm = toNum(get("RPM"));
+        const speed = toNum(get("Speed_kmh"));
+        if (!Number.isFinite(rpm) || !Number.isFinite(speed)) continue;
+
+        const tsRaw = get("Timestamp_ms");
+        const tsMs = parseTimestampToMs(tsRaw);
+        const timeSCol = toNum(get("Time_s"));
+
+        if (!Number.isFinite(firstTsMs) && Number.isFinite(tsMs)) {
+          firstTsMs = tsMs;
+        }
+
+        let timeS = NaN;
+        if (Number.isFinite(tsMs) && Number.isFinite(firstTsMs)) {
+          timeS = (tsMs - firstTsMs) / 1000.0;
+        } else if (Number.isFinite(timeSCol)) {
+          timeS = timeSCol;
+        }
+        if (!Number.isFinite(timeS)) continue;
+
+        const slowPid = get("SlowPID") ? String(get("SlowPID")).trim().toUpperCase() : null;
+
+        // Parse slow channels respecting SlowPID when present (per hypermotard_afr_maps.ipynb)
+        let stft1 = toNum(get("STFT1_pct"));
+        let stft2 = toNum(get("STFT2_pct"));
+        let inj = toNum(get("PID44_x0.01"));
+        if (!Number.isFinite(inj)) inj = toNum(get("Inj1_ms"));
+        let grip = toNum(get("Twistgrip_pct"));
+        const o1 = toNum(get("PID57_raw"));
+        const o2 = toNum(get("PID58_raw"));
+
+        if (slowPid !== null) {
+          if (slowPid !== "59") stft1 = NaN;
+          if (slowPid !== "5A") stft2 = NaN;
+          if (slowPid !== "44") inj = NaN;
+          if (slowPid !== "3B") grip = NaN;
+        }
+
+        const item = {
+          Timestamp_ms: tsRaw ?? `${timeS.toFixed(3)}s`,
+          Time_s: timeS,
+          RPM: rpm,
+          Speed_kmh: speed,
+          TPS_pct: toNum(get("TPS_pct")),
+          Gear: get("Gear") !== undefined && get("Gear") !== "" ? String(get("Gear")).trim() : "",
+          GPS_Lat: toNum(get("GPS_Lat")),
+          GPS_Lon: toNum(get("GPS_Lon")),
+          // Aux
+          Twistgrip_pct: grip,
+          Twistgrip_raw: toNum(get("Twistgrip_pct")),
+          OilTemp_C: toNum(get("OilTemp_C")),
+          SlowPID: slowPid,
+          STFT1_pct: stft1,
+          STFT2_pct: stft2,
+          Inj_ms: inj,
+          O1_mv: slowPid !== null && slowPid !== "57" ? NaN : o1,
+          O2_mv: slowPid !== null && slowPid !== "58" ? NaN : o2,
+          MAP1_kPa: toNum(get("MAP1_kPa"))
+        };
+        rows.push(item);
+      }
+
+      if (rows.length === 0) {
+        throw new Error("No valid rows with RPM, Speed_kmh, and Timestamp_ms/Time_s were found.");
+      }
+
+      // Forward-fill OilTemp_C and Twistgrip_raw (up to limit) for filtering
+      let lastOil = NaN;
+      let lastGrip = NaN;
+      let gripGap = 0;
+      for (const row of rows) {
+        if (Number.isFinite(row.OilTemp_C)) lastOil = row.OilTemp_C;
+        row.OilTemp_ff = lastOil;
+
+        if (Number.isFinite(row.Twistgrip_raw)) {
+          lastGrip = row.Twistgrip_raw;
+          gripGap = 0;
+        } else {
+          gripGap++;
+        }
+        row.Twistgrip_ff = gripGap <= 5 ? lastGrip : NaN;
+      }
+
+      return {
+        fileName,
+        totalHeaders: headers.length,
+        retainedCount: headers.filter((h) => retainedSet.has(h)).length,
+        presentCore,
+        missingCore,
+        presentAux,
+        rows
+      };
+    }
+
+    // =========================================================================
+    // Helper Math & Colormap
+    // =========================================================================
+    function jetColor(t) {
+      const x = Math.max(0, Math.min(1, t));
+      const r = Math.round(255 * Math.max(0, Math.min(1, 1.5 - Math.abs(4 * x - 3))));
+      const g = Math.round(255 * Math.max(0, Math.min(1, 1.5 - Math.abs(4 * x - 2))));
+      const b = Math.round(255 * Math.max(0, Math.min(1, 1.5 - Math.abs(4 * x - 1))));
+      return `rgb(${r},${g},${b})`;
+    }
+
+    function binIndex(val, edges) {
+      if (!Number.isFinite(val)) return -1;
+      for (let i = 0; i < edges.length - 1; i++) {
+        // Match pd.cut right=True default: (edges[i], edges[i+1]]
+        if (val > edges[i] && val <= edges[i + 1]) return i;
+      }
+      return -1;
+    }
+
+    function computeStats(rows) {
+      let maxRpm = -Infinity, maxSpd = -Infinity, minTps = Infinity, maxTps = -Infinity;
+      let gpsValid = 0;
+      const gears = {};
+      for (const r of rows) {
+        if (r.RPM > maxRpm) maxRpm = r.RPM;
+        if (r.Speed_kmh > maxSpd) maxSpd = r.Speed_kmh;
+        if (Number.isFinite(r.TPS_pct)) {
+          if (r.TPS_pct < minTps) minTps = r.TPS_pct;
+          if (r.TPS_pct > maxTps) maxTps = r.TPS_pct;
+        }
+        if (Number.isFinite(r.GPS_Lat) && Number.isFinite(r.GPS_Lon) && r.GPS_Lat !== 0 && r.GPS_Lon !== 0) {
+          gpsValid++;
+        }
+        if (r.Gear) gears[r.Gear] = (gears[r.Gear] || 0) + 1;
+      }
+      const durS = rows[rows.length - 1].Time_s - rows[0].Time_s;
+      const topGears = Object.entries(gears).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([g, c]) => `${g}:${c}`).join(" ");
+      return { maxRpm, maxSpd, minTps, maxTps, gpsValid, durS, topGears };
+    }
+
+    // =========================================================================
+    // 1. Render RPM & Speed Timeline
+    // =========================================================================
+    function renderTimeline(ds) {
+      const rows = ds.rows;
+      const t = rows.map((r) => r.Time_s);
+      const rpm = rows.map((r) => r.RPM);
+      const spd = rows.map((r) => r.Speed_kmh);
+      const tps = rows.map((r) => r.TPS_pct);
+      const customText = rows.map((r) => `Time: ${r.Timestamp_ms}<br>Gear: ${r.Gear || "—"}<br>TPS: ${Number.isFinite(r.TPS_pct) ? r.TPS_pct.toFixed(1) + "%" : "—"}`);
+
+      const maxRpm = Math.max(10000, Math.max(...rpm) * 1.1);
+      const maxSpd = Math.max(180, Math.max(...spd) * 1.15);
+
+      const traces = [
+        {
+          x: t,
+          y: rpm,
+          name: "Engine RPM",
+          type: "scatter",
+          mode: "lines",
+          line: { color: "#D92B2B", width: 1.8 },
+          text: customText,
+          hovertemplate: "%{text}<br><b>RPM: %{y:.0f}</b><extra></extra>"
+        },
+        {
+          x: t,
+          y: spd,
+          name: "Speed (km/h)",
+          type: "scatter",
+          mode: "lines",
+          yaxis: "y2",
+          line: { color: "#1F6FEB", width: 1.8, dash: "dash" },
+          hovertemplate: "Time: %{x:.2f} s<br><b>Speed: %{y:.1f} km/h</b><extra></extra>"
+        }
+      ];
+
+      if (document.getElementById("toggle-tps-trace").checked) {
+        traces.push({
+          x: t,
+          y: tps,
+          name: "TPS (%)",
+          type: "scatter",
+          mode: "lines",
+          yaxis: "y3",
+          line: { color: "#f0883e", width: 1.3 },
+          opacity: 0.75,
+          hovertemplate: "TPS: %{y:.1f}%<extra></extra>"
+        });
+      }
+
+      const layout = {
+        ...DARK_PLOT_LAYOUT,
+        title: { text: "Ducati Hypermotard 821 — Telemetry Timeline (RPM & Vehicle Speed)", font: { size: 15 } },
+        hovermode: "x unified",
+        legend: { orientation: "h", y: 1.11, x: 0 },
+        xaxis: { title: "Elapsed Time (s)", gridcolor: "#222733" },
+        yaxis: {
+          title: "Engine Speed (RPM)",
+          titlefont: { color: "#D92B2B" },
+          tickfont: { color: "#ff7b72" },
+          range: [0, maxRpm],
+          gridcolor: "#222733"
+        },
+        yaxis2: {
+          title: "Vehicle Speed (km/h)",
+          titlefont: { color: "#1F6FEB" },
+          tickfont: { color: "#79c0ff" },
+          overlaying: "y",
+          side: "right",
+          range: [0, maxSpd],
+          showgrid: false
+        }
+      };
+
+      if (document.getElementById("toggle-tps-trace").checked) {
+        layout.yaxis3 = {
+          title: "TPS (%)",
+          overlaying: "y",
+          side: "right",
+          position: 0.94,
+          range: [0, 105],
+          showgrid: false,
+          tickfont: { color: "#f0883e" },
+          titlefont: { color: "#f0883e" }
+        };
+      }
+
+      Plotly.newPlot("chart-timeline", traces, layout, { responsive: true });
+    }
+
+    // =========================================================================
+    // 2. Render Virtual Road Dyno
+    // =========================================================================
+    function renderDyno(ds) {
+      const rows = ds.rows;
+      const MASS_KG = Number(document.getElementById("dyno-mass").value) || 278.0;
+      const CD_A = Number(document.getElementById("dyno-cda").value) || 0.56;
+      const LOSS = (Number(document.getElementById("dyno-loss").value) || 10.0) / 100.0;
+      const RHO_AIR = 1.18;
+      const C_RR = 0.015;
+      const G = 9.80665;
+      const gearSource = document.getElementById("dyno-gear-source").value;
+
+      const noticeEl = document.getElementById("dyno-notice");
+      const peaksEl = document.getElementById("dyno-peaks");
+      noticeEl.classList.add("hidden");
+      peaksEl.textContent = "";
+
+      // 3-point centered rolling mean of Speed_kmh -> m/s
+      const vMs = new Array(rows.length);
+      for (let i = 0; i < rows.length; i++) {
+        let sum = 0, cnt = 0;
+        for (let k = Math.max(0, i - 1); k <= Math.min(rows.length - 1, i + 1); k++) {
+          sum += rows[k].Speed_kmh;
+          cnt++;
+        }
+        vMs[i] = (sum / cnt) / 3.6;
+      }
+
+      // Compute acceleration and gear per row
+      const hasTwistgrip = rows.some((r) => Number.isFinite(r.Twistgrip_ff));
+      const enriched = [];
+      for (let i = 1; i < rows.length; i++) {
+        const dt = rows[i].Time_s - rows[i - 1].Time_s;
+        const dv = vMs[i] - vMs[i - 1];
+        const accel = (dt > 0.03 && dt < 1.0) ? dv / dt : NaN;
+        const rpm = rows[i].RPM;
+        const spd = rows[i].Speed_kmh;
+
+        let estGear = 0;
+        if (rpm > 1000) {
+          const ratio = spd / (rpm / 1000.0);
+          if (ratio > 5.0) {
+            let bestIdx = 0, bestDiff = Infinity;
+            for (let g = 0; g < GEAR_CENTERS.length; g++) {
+              const diff = Math.abs(ratio - GEAR_CENTERS[g]);
+              if (diff < bestDiff) { bestDiff = diff; bestIdx = g; }
+            }
+            estGear = bestIdx + 1;
+          }
+        }
+        const loggedGear = parseInt(rows[i].Gear, 10);
+        const gear = (gearSource === "logged" && Number.isFinite(loggedGear)) ? loggedGear : estGear;
+
+        enriched.push({
+          rpm,
+          v_ms: vMs[i],
+          accel,
+          gear,
+          grip: rows[i].Twistgrip_ff,
+          tps: rows[i].TPS_pct
+        });
+      }
+
+      // Pull filtering (match notebook logic + TPS fallback for 7-col CSVs)
+      let noteMsgs = [];
+      let pull = [];
+      if (hasTwistgrip) {
+        pull = enriched.filter((p) => Number.isFinite(p.accel) && p.accel > 0.2 && p.gear >= 2 && p.grip >= 80);
+        if (pull.length < 5) {
+          noteMsgs.push("Fewer than 5 WOT (Twistgrip >= 80%) samples; using Twistgrip >= 25% acceleration pull.");
+          pull = enriched.filter((p) => Number.isFinite(p.accel) && p.accel > 0.2 && p.gear >= 2 && p.grip >= 25);
+        }
+      } else {
+        pull = enriched.filter((p) => Number.isFinite(p.accel) && p.accel > 0.2 && p.gear >= 2 && p.tps >= 50);
+        if (pull.length < 5) {
+          pull = enriched.filter((p) => Number.isFinite(p.accel) && p.accel > 0.2 && p.gear >= 2 && p.tps >= 20);
+          if (pull.length >= 5) {
+            noteMsgs.push("Twistgrip_pct not in CSV; using TPS_pct >= 20% acceleration pull.");
+          } else {
+            pull = enriched.filter((p) => Number.isFinite(p.accel) && p.accel > 0.2 && p.gear >= 2);
+            if (pull.length > 0) {
+              noteMsgs.push("Twistgrip_pct not in CSV and no high-TPS pull found; showing all positive acceleration in Gear >= 2.");
+            }
+          }
+        } else {
+          noteMsgs.push("Twistgrip_pct not in CSV; using TPS_pct >= 50% for WOT pull.");
+        }
+      }
+
+      // Populate gear selector
+      const gearCounts = {};
+      for (const p of pull) gearCounts[p.gear] = (gearCounts[p.gear] || 0) + 1;
+      const availableGears = Object.keys(gearCounts).map(Number).sort((a, b) => a - b);
+      const gearSelect = document.getElementById("dyno-gear-select");
+      const prevSel = gearSelect.value;
+      gearSelect.innerHTML = '<option value="auto">Auto (Best Pull)</option>';
+      for (const g of availableGears) {
+        const opt = document.createElement("option");
+        opt.value = String(g);
+        opt.textContent = `Gear ${g} (${gearCounts[g]} pts)`;
+        gearSelect.appendChild(opt);
+      }
+      if (availableGears.includes(Number(prevSel))) gearSelect.value = prevSel;
+
+      if (pull.length === 0) {
+        noticeEl.textContent = "No sustained acceleration pull (accel > 0.2 m/s² in Gear >= 2) found in this CSV. Record a 2nd- or 3rd-gear pull to generate a dyno curve.";
+        noticeEl.classList.remove("hidden");
+        Plotly.purge("chart-dyno");
+        return;
+      }
+
+      let targetGear = Number(gearSelect.value);
+      if (!Number.isFinite(targetGear) || !gearCounts[targetGear]) {
+        targetGear = Number(Object.entries(gearCounts).sort((a, b) => b[1] - a[1])[0][0]);
+      }
+
+      const gearPull = pull.filter((p) => p.gear === targetGear);
+
+      // Physics calculation + 250 RPM binning (2000 .. 10250)
+      const bins = {};
+      for (const p of gearPull) {
+        const fAccel = MASS_KG * p.accel;
+        const fAero = 0.5 * RHO_AIR * CD_A * (p.v_ms * p.v_ms);
+        const fRoll = MASS_KG * G * C_RR;
+        const pWheelW = (fAccel + fAero + fRoll) * p.v_ms;
+        const crankHp = (pWheelW / 745.7) / (1.0 - LOSS);
+        const crankNm = p.rpm > 0 ? (crankHp * 745.7 * 60.0) / (2.0 * Math.PI * p.rpm) : NaN;
+        if (!Number.isFinite(crankHp) || !Number.isFinite(crankNm)) continue;
+
+        if (p.rpm <= 2000 || p.rpm > 10250) continue;
+        const binIdx = Math.floor((p.rpm - 2000) / 250);
+        const center = 2000 + binIdx * 250 + 125;
+        if (!bins[center]) bins[center] = { hpSum: 0, nmSum: 0, count: 0 };
+        bins[center].hpSum += crankHp;
+        bins[center].nmSum += crankNm;
+        bins[center].count++;
+      }
+
+      const rpms = Object.keys(bins).map(Number).sort((a, b) => a - b);
+      if (rpms.length === 0) {
+        noticeEl.textContent = `Gear ${targetGear} had ${gearPull.length} acceleration points, but none fell inside the 2,000–10,250 RPM sweep.`;
+        noticeEl.classList.remove("hidden");
+        Plotly.purge("chart-dyno");
+        return;
+      }
+
+      if (noteMsgs.length) {
+        noticeEl.textContent = noteMsgs.join(" ");
+        noticeEl.className = "notice info";
+        noticeEl.classList.remove("hidden");
+      }
+
+      const hpVals = rpms.map((r) => bins[r].hpSum / bins[r].count);
+      const nmVals = rpms.map((r) => bins[r].nmSum / bins[r].count);
+
+      let peakHp = -Infinity, peakHpRpm = 0, peakNm = -Infinity, peakNmRpm = 0;
+      rpms.forEach((r, i) => {
+        if (hpVals[i] > peakHp) { peakHp = hpVals[i]; peakHpRpm = r; }
+        if (nmVals[i] > peakNm) { peakNm = nmVals[i]; peakNmRpm = r; }
+      });
+
+      peaksEl.innerHTML =
+        `<span style="color:#ff7b72;">Peak Power: ${peakHp.toFixed(1)} hp @ ${peakHpRpm} RPM</span>` +
+        ` &nbsp;|&nbsp; ` +
+        `<span style="color:#79c0ff;">Peak Torque: ${peakNm.toFixed(1)} Nm @ ${peakNmRpm} RPM</span>` +
+        ` &nbsp;|&nbsp; <span style="color:var(--muted);">Gear ${targetGear} (${gearPull.length} samples)</span>`;
+
+      const traces = [
+        {
+          x: rpms,
+          y: hpVals,
+          name: "Power (hp)",
+          type: "scatter",
+          mode: "lines+markers",
+          line: { color: "#D92B2B", width: 2.8 },
+          marker: { size: 7, symbol: "circle" },
+          hovertemplate: "RPM: %{x}<br><b>Power: %{y:.1f} hp</b><extra></extra>"
+        },
+        {
+          x: rpms,
+          y: nmVals,
+          name: "Torque (Nm)",
+          type: "scatter",
+          mode: "lines+markers",
+          yaxis: "y2",
+          line: { color: "#1F6FEB", width: 2.8, dash: "dash" },
+          marker: { size: 7, symbol: "square" },
+          hovertemplate: "RPM: %{x}<br><b>Torque: %{y:.1f} Nm</b><extra></extra>"
+        }
+      ];
+
+      const layout = {
+        ...DARK_PLOT_LAYOUT,
+        title: { text: `Ducati Hypermotard 821 — Virtual Road Dyno (Gear ${targetGear})`, font: { size: 15 } },
+        hovermode: "x unified",
+        legend: { orientation: "h", y: 1.11, x: 0 },
+        xaxis: { title: "Engine Speed (RPM)", dtick: 500, gridcolor: "#222733" },
+        yaxis: {
+          title: "Estimated Crank Power (hp)",
+          titlefont: { color: "#D92B2B" },
+          tickfont: { color: "#ff7b72" },
+          range: [0, Math.max(125, peakHp * 1.15)],
+          gridcolor: "#222733"
+        },
+        yaxis2: {
+          title: "Estimated Crank Torque (Nm)",
+          titlefont: { color: "#1F6FEB" },
+          tickfont: { color: "#79c0ff" },
+          overlaying: "y",
+          side: "right",
+          range: [0, Math.max(110, peakNm * 1.2)],
+          showgrid: false
+        }
+      };
+
+      Plotly.newPlot("chart-dyno", traces, layout, { responsive: true });
+    }
+
+    // =========================================================================
+    // 3. Render GPS Route on OpenStreetMap (Leaflet)
+    // =========================================================================
+    function renderGpsMap(ds) {
+      const noticeEl = document.getElementById("gps-notice");
+      const cbEl = document.getElementById("map-colorbar");
+      noticeEl.classList.add("hidden");
+
+      const pts = ds.rows.filter(
+        (r) =>
+          Number.isFinite(r.GPS_Lat) &&
+          Number.isFinite(r.GPS_Lon) &&
+          r.GPS_Lat !== 0 &&
+          r.GPS_Lon !== 0 &&
+          Math.abs(r.GPS_Lat) <= 90 &&
+          Math.abs(r.GPS_Lon) <= 180
+      );
+
+      if (!leafletMap) {
+        leafletMap = L.map("gps-map", { preferCanvas: true }).setView([46.45, 6.91], 13);
+        routeLayerGroup = L.layerGroup().addTo(leafletMap);
+        markerLayerGroup = L.layerGroup().addTo(leafletMap);
+      }
+
+      const selStyle = document.getElementById("gps-basemap").value;
+      const isFileProto = window.location.protocol === "file:";
+      const desiredKey = selStyle === "auto" ? (isFileProto ? "esri_street" : "osm") : selStyle;
+
+      if (desiredKey !== currentBasemapKey) {
+        if (baseTileLayer) leafletMap.removeLayer(baseTileLayer);
+        const cfg = BASEMAPS[desiredKey] || BASEMAPS.esri_street;
+        currentBasemapKey = desiredKey;
+        let fallbackTriggered = false;
+        baseTileLayer = L.tileLayer(cfg.url, cfg.options);
+        baseTileLayer.on("tileerror", () => {
+          if (desiredKey === "osm" && !fallbackTriggered) {
+            fallbackTriggered = true;
+            leafletMap.removeLayer(baseTileLayer);
+            currentBasemapKey = "esri_street";
+            baseTileLayer = L.tileLayer(BASEMAPS.esri_street.url, BASEMAPS.esri_street.options).addTo(leafletMap);
+            noticeEl.textContent = "OpenStreetMap tile server blocked this origin (typical under file:// without an HTTP Referer). Switched to Esri Street Map. On GitHub Pages (https://), OpenStreetMap loads normally with no API key.";
+            noticeEl.className = "notice info";
+            noticeEl.classList.remove("hidden");
+          }
+        });
+        baseTileLayer.addTo(leafletMap);
+      }
+
+      if (selStyle === "auto" && isFileProto) {
+        noticeEl.textContent = "Opened via file:// — showing Esri Street Map (no API key) because tile.openstreetmap.org blocks file:// without an HTTP Referer. On GitHub Pages (https://) or http://localhost, OpenStreetMap loads automatically with no API key.";
+        noticeEl.className = "notice info";
+        noticeEl.classList.remove("hidden");
+      }
+
+      routeLayerGroup.clearLayers();
+      markerLayerGroup.clearLayers();
+
+      if (pts.length < 2) {
+        cbEl.classList.add("hidden");
+        noticeEl.textContent = "No valid GPS coordinates (non-zero GPS_Lat / GPS_Lon) found in this CSV.";
+        noticeEl.classList.remove("hidden");
+        return;
+      }
+
+      const metric = document.getElementById("gps-metric").value;
+      const showGears = document.getElementById("gps-show-gears").checked;
+
+      const vals = pts.map((p) => (Number.isFinite(p[metric]) ? p[metric] : 0));
+      let minV = Math.min(...vals);
+      let maxV = Math.max(...vals);
+      if (maxV === minV) maxV = minV + 1;
+
+      const metricLabels = {
+        RPM: "Engine RPM",
+        Speed_kmh: "Speed (km/h)",
+        TPS_pct: "TPS (%)"
+      };
+      document.getElementById("colorbar-title").textContent = metricLabels[metric] || metric;
+      document.getElementById("cb-min").textContent = Math.round(minV);
+      document.getElementById("cb-mid").textContent = Math.round((minV + maxV) / 2);
+      document.getElementById("cb-max").textContent = Math.round(maxV);
+      cbEl.classList.remove("hidden");
+
+      const bounds = L.latLngBounds();
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        const norm = (vals[i] - minV) / (maxV - minV);
+        const color = jetColor(norm);
+        const seg = L.polyline(
+          [
+            [p1.GPS_Lat, p1.GPS_Lon],
+            [p2.GPS_Lat, p2.GPS_Lon]
+          ],
+          { color, weight: 6, opacity: 0.9 }
+        );
+        seg.bindPopup(
+          `<b>${p1.Timestamp_ms}</b><br>` +
+          `RPM: <b>${p1.RPM}</b><br>` +
+          `Speed: <b>${p1.Speed_kmh} km/h</b><br>` +
+          `Gear: <b>${p1.Gear || "—"}</b> | TPS: <b>${Number.isFinite(p1.TPS_pct) ? p1.TPS_pct.toFixed(1) + "%" : "—"}</b>`
+        );
+        seg.addTo(routeLayerGroup);
+        bounds.extend([p1.GPS_Lat, p1.GPS_Lon]);
+      }
+      bounds.extend([pts[pts.length - 1].GPS_Lat, pts[pts.length - 1].GPS_Lon]);
+
+      // Start & End markers
+      L.circleMarker([pts[0].GPS_Lat, pts[0].GPS_Lon], {
+        radius: 8,
+        color: "#fff",
+        weight: 2,
+        fillColor: "#2ea043",
+        fillOpacity: 1
+      })
+        .bindPopup(`<b>Start</b><br>${pts[0].Timestamp_ms}`)
+        .addTo(markerLayerGroup);
+
+      L.circleMarker([pts[pts.length - 1].GPS_Lat, pts[pts.length - 1].GPS_Lon], {
+        radius: 8,
+        color: "#fff",
+        weight: 2,
+        fillColor: "#111111",
+        fillOpacity: 1
+      })
+        .bindPopup(`<b>End</b><br>${pts[pts.length - 1].Timestamp_ms}`)
+        .addTo(markerLayerGroup);
+
+      // Gear annotations every 15 points when gear changes (matching logging_dashboard.ipynb)
+      if (showGears) {
+        let lastGear = null;
+        for (let i = 0; i < pts.length; i += 15) {
+          const g = pts[i].Gear;
+          if (g && g !== lastGear) {
+            L.marker([pts[i].GPS_Lat, pts[i].GPS_Lon], {
+              icon: L.divIcon({
+                className: "",
+                html: `<div class="gear-badge">G:${g}</div>`,
+                iconSize: [36, 18],
+                iconAnchor: [-6, 18]
+              })
+            }).addTo(markerLayerGroup);
+            lastGear = g;
+          }
+        }
+      }
+
+      leafletMap.fitBounds(bounds, { padding: [28, 28] });
+      setTimeout(() => leafletMap.invalidateSize(), 120);
+    }
+
+    // =========================================================================
+    // 4. Render 3D AFR Maps (+ 2D Heatmaps & Coverage)
+    // =========================================================================
+    function renderAfrMaps(ds) {
+      const STOICH = Number(document.getElementById("afr-stoich").value) || 14.7;
+      const MIN_OIL = Number(document.getElementById("afr-minoil").value);
+      const MIN_SAMPLES = Number(document.getElementById("afr-minsamples").value) || 6;
+      const fillStoich = document.getElementById("afr-fill-stoich").checked;
+
+      const noticeEl = document.getElementById("afr-notice");
+      noticeEl.classList.add("hidden");
+
+      const rows = ds.rows;
+      const hasStft = rows.some((r) => Number.isFinite(r.STFT1_pct) || Number.isFinite(r.STFT2_pct));
+      const hasSpeedDensity = rows.some((r) => Number.isFinite(r.MAP1_kPa) && Number.isFinite(r.Inj_ms));
+      const hasOil = rows.some((r) => Number.isFinite(r.OilTemp_ff));
+
+      // Filter running engine & oil temp if available
+      const runRows = rows.filter((r) => {
+        if (r.RPM <= 0 || !Number.isFinite(r.TPS_pct)) return false;
+        if (hasOil && Number.isFinite(MIN_OIL) && MIN_OIL > 0) {
+          return (Number.isFinite(r.OilTemp_ff) ? r.OilTemp_ff : 0) >= MIN_OIL;
+        }
+        return true;
+      });
+
+      // Compute driving coverage matrix [RPM][TPS] (for coverage heatmap)
+      const covZ = Array.from({ length: RPM_LABELS.length }, () => new Array(TPS_LABELS.length).fill(0));
+      for (const r of runRows) {
+        const ri = binIndex(r.RPM, RPM_BINS);
+        const ti = binIndex(r.TPS_pct, TPS_BINS);
+        if (ri >= 0 && ti >= 0) covZ[ri][ti]++;
+      }
+
+      if (hasStft) {
+        // Method A: hypermotard_afr_maps.ipynb (Closed-Loop STFT1 / STFT2 -> Base AFR)
+        document.getElementById("afr-3d-grid").classList.remove("hidden");
+        document.getElementById("afr-2d-grid").classList.remove("hidden");
+
+        function buildCylinderAfr(field) {
+          const sums = Array.from({ length: RPM_LABELS.length }, () => new Array(TPS_LABELS.length).fill(0));
+          const counts = Array.from({ length: RPM_LABELS.length }, () => new Array(TPS_LABELS.length).fill(0));
+          let closedCount = 0;
+
+          for (const r of runRows) {
+            const val = r[field];
+            if (!Number.isFinite(val) || val === 0) continue; // closed-loop only (trim != 0)
+            const ri = binIndex(r.RPM, RPM_BINS);
+            const ti = binIndex(r.TPS_pct, TPS_BINS);
+            if (ri >= 0 && ti >= 0) {
+              sums[ri][ti] += val;
+              counts[ri][ti]++;
+              closedCount++;
+            }
+          }
+
+          // afr2d[rpmIdx][tpsIdx] and surfaceZ[tpsIdx][rpmIdx]
+          const afr2d = Array.from({ length: RPM_LABELS.length }, () => new Array(TPS_LABELS.length).fill(null));
+          const surfZ = Array.from({ length: TPS_LABELS.length }, () => new Array(RPM_LABELS.length).fill(null));
+          const ptsX = [], ptsY = [], ptsZ = [], ptsText = [];
+
+          for (let ri = 0; ri < RPM_LABELS.length; ri++) {
+            for (let ti = 0; ti < TPS_LABELS.length; ti++) {
+              const n = counts[ri][ti];
+              if (n >= MIN_SAMPLES) {
+                const meanTrim = sums[ri][ti] / n;
+                const afr = STOICH * (1.0 - meanTrim / 100.0);
+                afr2d[ri][ti] = afr;
+                surfZ[ti][ri] = afr;
+                ptsX.push(RPM_MID[ri]);
+                ptsY.push(TPS_MID[ti]);
+                ptsZ.push(afr);
+                ptsText.push(
+                  `RPM: ${RPM_LABELS[ri]}<br>TPS: ${TPS_LABELS[ti]}%<br>` +
+                  `Base AFR: <b>${afr.toFixed(2)}</b><br>Mean Trim: ${meanTrim.toFixed(2)}% (n=${n})`
+                );
+              } else if (fillStoich) {
+                surfZ[ti][ri] = STOICH;
+              }
+            }
+          }
+          return { afr2d, surfZ, ptsX, ptsY, ptsZ, ptsText, closedCount };
+        }
+
+        const c1 = buildCylinderAfr("STFT1_pct");
+        const c2 = buildCylinderAfr("STFT2_pct");
+
+        if (c1.ptsX.length === 0 && c2.ptsX.length === 0) {
+          noticeEl.textContent =
+            `Found STFT columns, but 0 cells met Min Oil >= ${MIN_OIL}°C and Min Samples >= ${MIN_SAMPLES} (closed-loop rows: C1=${c1.closedCount}, C2=${c2.closedCount}). Try lowering Min Oil °C or Min Samples.`;
+          noticeEl.className = "notice";
+          noticeEl.classList.remove("hidden");
+        }
+
+        const plot3D = (divId, title, cyl) => {
+          const traces = [
+            {
+              type: "surface",
+              x: RPM_MID,
+              y: TPS_MID,
+              z: cyl.surfZ,
+              cmin: STOICH - 1.0,
+              cmax: STOICH + 1.0,
+              colorscale: "RdBu",
+              reversescale: true,
+              opacity: 0.85,
+              colorbar: { title: "AFR", thickness: 14 },
+              contours: {
+                z: { show: true, usecolormap: true, highlightcolor: "#fff", project: { z: false } }
+              },
+              hovertemplate: "RPM: %{x}<br>TPS: %{y}%<br>AFR: %{z:.2f}<extra></extra>"
+            }
+          ];
+          if (cyl.ptsX.length > 0) {
+            traces.push({
+              type: "scatter3d",
+              mode: "markers",
+              x: cyl.ptsX,
+              y: cyl.ptsY,
+              z: cyl.ptsZ,
+              text: cyl.ptsText,
+              name: "Valid Closed-Loop Cells",
+              marker: { size: 5, color: "#ffd33d", line: { color: "#111", width: 1 } },
+              hovertemplate: "%{text}<extra></extra>"
+            });
+          }
+          Plotly.newPlot(
+            divId,
+            traces,
+            {
+              ...DARK_PLOT_LAYOUT,
+              margin: { t: 48, r: 16, b: 16, l: 16 },
+              title: { text: title, font: { size: 14 } },
+              scene: {
+                xaxis: { title: "Engine Speed (RPM)", gridcolor: "#2d3340", backgroundcolor: "#12151b" },
+                yaxis: { title: "TPS (%)", gridcolor: "#2d3340", backgroundcolor: "#12151b" },
+                zaxis: {
+                  title: "Base AFR",
+                  range: [STOICH - 1.2, STOICH + 1.2],
+                  gridcolor: "#2d3340",
+                  backgroundcolor: "#12151b"
+                }
+              }
+            },
+            { responsive: true }
+          );
+        };
+
+        plot3D("chart-afr-3d-1", `3D Estimated Base AFR — Cylinder 1 (Stoich ${STOICH})`, c1);
+        plot3D("chart-afr-3d-2", `3D Estimated Base AFR — Cylinder 2 (Stoich ${STOICH})`, c2);
+
+        const plot2D = (divId, title, afr2d) => {
+          const textMatrix = afr2d.map((row) => row.map((v) => (v !== null ? v.toFixed(1) : "")));
+          Plotly.newPlot(
+            divId,
+            [
+              {
+                type: "heatmap",
+                x: TPS_LABELS,
+                y: RPM_LABELS,
+                z: afr2d,
+                text: textMatrix,
+                texttemplate: "%{text}",
+                zmin: STOICH - 1.0,
+                zmax: STOICH + 1.0,
+                colorscale: "RdBu",
+                reversescale: true,
+                hoverongaps: false,
+                colorbar: { title: "AFR" }
+              }
+            ],
+            {
+              ...DARK_PLOT_LAYOUT,
+              title: { text: title, font: { size: 13 } },
+              xaxis: { title: "TPS %" },
+              yaxis: { title: "RPM" }
+            },
+            { responsive: true }
+          );
+        };
+
+        plot2D("chart-afr-2d-1", "Estimated Base AFR — Cylinder 1", c1.afr2d);
+        plot2D("chart-afr-2d-2", "Estimated Base AFR — Cylinder 2", c2.afr2d);
+      } else if (hasSpeedDensity) {
+        // Method B: hypermotard (1).ipynb Speed-Density (MAP1_kPa + Inj1_ms)
+        document.getElementById("afr-3d-grid").classList.remove("hidden");
+        document.getElementById("afr-2d-grid").classList.add("hidden");
+        noticeEl.textContent = "STFT columns absent; computing Speed-Density Estimated AFR from MAP1_kPa and Inj1_ms (per hypermotard.ipynb).";
+        noticeEl.className = "notice info";
+        noticeEl.classList.remove("hidden");
+
+        const V_CYL_L = 0.4105, IAT_C = 25.0, VE = 0.88, INJ_FLOW = 3.65, DEADTIME = 0.85;
+        const rpmEdges = [];
+        for (let r = 1500; r <= 9500; r += 500) rpmEdges.push(r);
+        const tpsEdges = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+
+        const sums = Array.from({ length: tpsEdges.length - 1 }, () => new Array(rpmEdges.length - 1).fill(0));
+        const counts = Array.from({ length: tpsEdges.length - 1 }, () => new Array(rpmEdges.length - 1).fill(0));
+
+        for (const r of rows) {
+          if (!Number.isFinite(r.MAP1_kPa) || !Number.isFinite(r.Inj_ms) || r.Inj_ms <= DEADTIME) continue;
+          const airMg = (r.MAP1_kPa * V_CYL_L * 28.97) / (8.314 * (IAT_C + 273.15)) * VE * 1000.0;
+          const fuelMg = (r.Inj_ms - DEADTIME) * INJ_FLOW;
+          const afr = Math.max(10.0, Math.min(18.5, airMg / fuelMg));
+          const ri = binIndex(r.RPM, rpmEdges);
+          const ti = binIndex(r.TPS_pct, tpsEdges);
+          if (ri >= 0 && ti >= 0) {
+            sums[ti][ri] += afr;
+            counts[ti][ri]++;
+          }
+        }
+
+        const zMat = sums.map((row, ti) =>
+          row.map((s, ri) => (counts[ti][ri] > 0 ? s / counts[ti][ri] : fillStoich ? STOICH : null))
+        );
+        const rpmM = rpmEdges.slice(0, -1).map((v) => v + 250);
+        const tpsM = tpsEdges.slice(0, -1).map((v) => v + 5);
+
+        Plotly.newPlot(
+          "chart-afr-3d-1",
+          [
+            {
+              type: "surface",
+              x: rpmM,
+              y: tpsM,
+              z: zMat,
+              cmin: 12.0,
+              cmax: 15.5,
+              colorscale: "RdYlBu",
+              reversescale: true,
+              colorbar: { title: "Est AFR" }
+            }
+          ],
+          {
+            ...DARK_PLOT_LAYOUT,
+            title: { text: "3D Speed-Density Estimated AFR (RPM × TPS %)", font: { size: 14 } },
+            scene: {
+              xaxis: { title: "RPM" },
+              yaxis: { title: "TPS %" },
+              zaxis: { title: "Est AFR", range: [10, 18.5] }
+            }
+          },
+          { responsive: true }
+        );
+        Plotly.purge("chart-afr-3d-2");
+      } else {
+        // Method C: Minimal 7-column CSV — explain missing AFR channels & show 3D RPM x TPS Coverage
+        document.getElementById("afr-3d-grid").classList.remove("hidden");
+        document.getElementById("afr-2d-grid").classList.add("hidden");
+        Plotly.purge("chart-afr-3d-2");
+
+        noticeEl.innerHTML =
+          "<strong>AFR channels not present in this CSV:</strong> Computing 3D AFR requires <code>STFT1_pct</code> &amp; <code>STFT2_pct</code> (or <code>MAP1_kPa</code> &amp; <code>Inj1_ms</code>), which are outside the 7 basic telemetry columns. Showing <strong>3D Driving Coverage (RPM × TPS % × Samples)</strong> instead.";
+        noticeEl.className = "notice";
+        noticeEl.classList.remove("hidden");
+
+        const covT = TPS_LABELS.map((_, ti) => RPM_LABELS.map((__, ri) => covZ[ri][ti]));
+        Plotly.newPlot(
+          "chart-afr-3d-1",
+          [
+            {
+              type: "surface",
+              x: RPM_MID,
+              y: TPS_MID,
+              z: covT,
+              colorscale: "Viridis",
+              colorbar: { title: "Samples" }
+            }
+          ],
+          {
+            ...DARK_PLOT_LAYOUT,
+            title: { text: "3D Driving Coverage Surface (RPM × TPS %)", font: { size: 14 } },
+            scene: {
+              xaxis: { title: "RPM" },
+              yaxis: { title: "TPS %" },
+              zaxis: { title: "Sample Count" }
+            }
+          },
+          { responsive: true }
+        );
+      }
+
+      // Driving Coverage Heatmap (always available)
+      const covText = covZ.map((row) => row.map((v) => (v > 0 ? String(v) : "0")));
+      Plotly.newPlot(
+        "chart-coverage",
+        [
+          {
+            type: "heatmap",
+            x: TPS_LABELS,
+            y: RPM_LABELS,
+            z: covZ,
+            text: covText,
+            texttemplate: "%{text}",
+            colorscale: "Blues",
+            reversescale: true,
+            colorbar: { title: "Samples" }
+          }
+        ],
+        {
+          ...DARK_PLOT_LAYOUT,
+          title: { text: `Driving Coverage — Sample Count per Cell (${runRows.length} filtered rows)`, font: { size: 13 } },
+          xaxis: { title: "TPS %" },
+          yaxis: { title: "RPM" }
+        },
+        { responsive: true }
+      );
+    }
+
+    // =========================================================================
+    // UI State, Tabs & Dataset Loading
+    // =========================================================================
+    function renderAll(ds) {
+      currentDataset = ds;
+
+      // Schema bar
+      const schemaBar = document.getElementById("schema-bar");
+      schemaBar.style.display = "flex";
+      document.getElementById("file-name-label").textContent =
+        `${ds.fileName} (${ds.rows.length} rows, ${ds.retainedCount}/${ds.totalHeaders} columns retained)`;
+
+      const tagsEl = document.getElementById("col-tags");
+      tagsEl.innerHTML = "";
+      CORE_COLUMNS.forEach((c) => {
+        const span = document.createElement("span");
+        span.className = "tag " + (ds.presentCore.includes(c) ? "ok" : "missing");
+        span.textContent = ds.presentCore.includes(c) ? `✓ ${c}` : `✗ ${c}`;
+        tagsEl.appendChild(span);
+      });
+      ds.presentAux.forEach((c) => {
+        const span = document.createElement("span");
+        span.className = "tag aux";
+        span.textContent = `+ ${c}`;
+        tagsEl.appendChild(span);
+      });
+
+      // Summary stats
+      const s = computeStats(ds.rows);
+      const statsGrid = document.getElementById("stats-grid");
+      statsGrid.style.display = "grid";
+      statsGrid.innerHTML = `
+        <div class="stat-card"><div class="stat-label">Valid Rows</div><div class="stat-value">${ds.rows.length.toLocaleString()}</div><div class="stat-sub">Duration: ${(s.durS / 60).toFixed(1)} min (${s.durS.toFixed(0)} s)</div></div>
+        <div class="stat-card"><div class="stat-label">Peak RPM</div><div class="stat-value">${Math.round(s.maxRpm).toLocaleString()}</div><div class="stat-sub">Redline ref: 10,000 RPM</div></div>
+        <div class="stat-card"><div class="stat-label">Peak Speed</div><div class="stat-value">${s.maxSpd.toFixed(1)} km/h</div><div class="stat-sub">TPS: ${Number.isFinite(s.minTps) ? s.minTps.toFixed(1) : "—"}–${Number.isFinite(s.maxTps) ? s.maxTps.toFixed(1) : "—"}%</div></div>
+        <div class="stat-card"><div class="stat-label">GPS Fix Points</div><div class="stat-value">${s.gpsValid.toLocaleString()}</div><div class="stat-sub">Top gears: ${s.topGears || "—"}</div></div>
+      `;
+
+      document.getElementById("tabs").style.display = "flex";
+      document.getElementById("dashboard").classList.remove("hidden");
+
+      renderTimeline(ds);
+      renderDyno(ds);
+      renderGpsMap(ds);
+      renderAfrMaps(ds);
+    }
+
+    function loadCsvText(text, name) {
+      const statusEl = document.getElementById("file-status");
+      try {
+        const ds = buildDataset(text, name);
+        statusEl.textContent = `Loaded "${name}" (${ds.rows.length} valid rows) completely in browser memory.`;
+        renderAll(ds);
+      } catch (err) {
+        statusEl.innerHTML = `<span style="color:#ff7b72;">Error: ${err.message}</span>`;
+      }
+    }
+
+    // Built-in Sample Generator (realistic Hypermotard 821 ride around Montreux/Blonay + 3rd-gear pull + closed-loop trims)
+    function generateSampleCsv() {
+      const lines = [
+        "Timestamp_ms,RPM,Speed_kmh,TPS_pct,Gear,GPS_Lat,GPS_Lon,Twistgrip_pct,STFT1_pct,STFT2_pct,OilTemp_C,SlowPID"
+      ];
+      const baseMs = Date.UTC(2026, 11, 5, 9, 8, 19, 200);
+      const pids = ["3B", "59", "5A", "44"];
+      const n = 520;
+      let pullRpm = 3100;
+      for (let i = 0; i < n; i++) {
+        const dt = new Date(baseMs + i * 250);
+        const tsStr = dt.toISOString().replace("T", " ").slice(0, 23);
+
+        let rpm, speed, gear, tps, grip;
+        if (i < 220) {
+          // Warm cruise in 2nd/3rd gear (populates closed-loop cells across 1.5k-4.5k RPM and 11-20% TPS)
+          gear = i < 90 ? "2" : "3";
+          rpm = Math.round(1700 + 2100 * (0.5 + 0.5 * Math.sin(i * 0.08)) + (i % 5) * 35);
+          speed = +(rpm * (gear === "2" ? 0.0121 : 0.0153)).toFixed(1);
+          tps = +(11.8 + 6.5 * (0.5 + 0.5 * Math.sin(i * 0.13 + 0.6))).toFixed(1);
+          grip = +(2 + 11 * (0.5 + 0.5 * Math.sin(i * 0.13 + 0.6))).toFixed(1);
+        } else if (i < 275) {
+          // 3rd gear WOT pull for Virtual Dyno (realistic acceleration curve)
+          gear = "3";
+          const torqueShape = Math.exp(-Math.pow((pullRpm - 7300) / 3400, 2));
+          pullRpm = Math.min(9600, pullRpm + 75 + 85 * torqueShape);
+          rpm = Math.round(pullRpm);
+          speed = +(rpm * 0.0153).toFixed(1);
+          grip = 98.0;
+          tps = +(Math.min(100, 48 + Math.max(0, (rpm - 3000) * (52 / 4500)))).toFixed(1);
+        } else {
+          // Steady twisty descent / closed-loop cruising
+          gear = i < 390 ? "4" : "3";
+          rpm = Math.round(1900 + 2400 * (0.5 + 0.5 * Math.cos(i * 0.07)));
+          speed = +(rpm * (gear === "4" ? 0.0181 : 0.0153)).toFixed(1);
+          tps = +(12.0 + 7.2 * (0.5 + 0.5 * Math.sin(i * 0.11))).toFixed(1);
+          grip = +(2 + 12 * (0.5 + 0.5 * Math.sin(i * 0.11))).toFixed(1);
+        }
+
+        // Loop GPS path near Blonay / Montreux
+        const angle = (i / n) * Math.PI * 1.85;
+        const lat = +(46.45185 + 0.0095 * Math.sin(angle) + 0.0014 * Math.sin(angle * 3)).toFixed(6);
+        const lon = +(6.90660 + 0.0145 * (1 - Math.cos(angle)) + 0.0018 * Math.cos(angle * 2)).toFixed(6);
+
+        const slowPid = pids[i % pids.length];
+        const inClosed = tps < 20;
+        const stft1 = inClosed ? +(-4.8 + (tps - 12) * 0.65 + Math.sin(i * 0.7) * 0.9).toFixed(2) : 0.0;
+        const stft2 = inClosed ? +(-3.6 + (tps - 12) * 0.55 + Math.cos(i * 0.7) * 0.9).toFixed(2) : 0.0;
+        const oil = 78;
+
+        lines.push(`${tsStr},${rpm},${speed},${tps},${gear},${lat},${lon},${grip},${stft1},${stft2},${oil},${slowPid}`);
+      }
+      return lines.join("\n");
+    }
+
+    // Event bindings
+    const fileInput = document.getElementById("csv-input");
+    const dropZone = document.getElementById("drop-zone");
+
+    document.getElementById("load-btn").addEventListener("click", () => fileInput.click());
+    document.getElementById("sample-btn").addEventListener("click", () => {
+      loadCsvText(generateSampleCsv(), "sample_hypermotard_821_ride.csv");
+    });
+
+    fileInput.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      file.text().then((txt) => loadCsvText(txt, file.name));
+      e.target.value = "";
+    });
+
+    dropZone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropZone.classList.add("dragover");
+    });
+    dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropZone.classList.remove("dragover");
+      const file = e.dataTransfer?.files?.[0];
+      if (file) file.text().then((txt) => loadCsvText(txt, file.name));
+    });
+
+    // Tab switching
+    document.getElementById("tabs").addEventListener("click", (e) => {
+      const btn = e.target.closest(".tab-btn");
+      if (!btn) return;
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      const tab = btn.dataset.tab;
+      document.querySelectorAll("[data-section]").forEach((sec) => {
+        if (tab === "all" || sec.dataset.section === tab) {
+          sec.classList.remove("hidden");
+        } else {
+          sec.classList.add("hidden");
+        }
+      });
+      // Re-layout Plotly & Leaflet cleanly after unhiding
+      setTimeout(() => {
+        ["chart-timeline", "chart-dyno", "chart-afr-3d-1", "chart-afr-3d-2", "chart-afr-2d-1", "chart-afr-2d-2", "chart-coverage"].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el && el.data) Plotly.Plots.resize(el);
+        });
+        if (leafletMap) leafletMap.invalidateSize();
+      }, 60);
+    });
+
+    // Interactive chart controls
+    document.getElementById("toggle-tps-trace").addEventListener("change", () => {
+      if (currentDataset) renderTimeline(currentDataset);
+    });
+
+    ["dyno-mass", "dyno-cda", "dyno-loss", "dyno-gear-select", "dyno-gear-source"].forEach((id) => {
+      document.getElementById(id).addEventListener("change", () => {
+        if (currentDataset) renderDyno(currentDataset);
+      });
+    });
+
+    ["gps-basemap", "gps-metric", "gps-show-gears"].forEach((id) => {
+      document.getElementById(id).addEventListener("change", () => {
+        if (currentDataset) renderGpsMap(currentDataset);
+      });
+    });
+    document.getElementById("gps-fit-btn").addEventListener("click", () => {
+      if (currentDataset) renderGpsMap(currentDataset);
+    });
+
+    ["afr-stoich", "afr-minoil", "afr-minsamples", "afr-fill-stoich"].forEach((id) => {
+      document.getElementById(id).addEventListener("change", () => {
+        if (currentDataset) renderAfrMaps(currentDataset);
+      });
+    });
+  </script>
+</body>
+</html>
