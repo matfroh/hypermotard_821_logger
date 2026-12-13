@@ -27,6 +27,10 @@ Output filename:
 ```text
 hypermotard_fastlog_YYYYMMDD_HHMMSS.csv
 ```
+Go and visualize your log file [here!](https://matfroh.github.io/hypermotard_821_logger/)
+<img width="1325" height="700" alt="image" src="https://github.com/user-attachments/assets/aff31e4f-142e-4ede-9ba4-f52dbbc4f7f5" />
+
+
 ## sample AFR visualized
 
 <img width="1289" height="470" alt="download" src="https://github.com/user-attachments/assets/fc2b9c26-b48e-4557-925b-59e0da3d6f32" />
