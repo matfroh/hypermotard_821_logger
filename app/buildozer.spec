@@ -8,7 +8,7 @@ source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,json
 source.exclude_dirs = .buildozer,bin,__pycache__
 
-version = 0.1.1
+version = 0.1.2
 
 # Pin versions so p4a doesn't pick a mismatching combination.
 # Add any other libs you import (e.g. pyjnius, plyer, android) here.
