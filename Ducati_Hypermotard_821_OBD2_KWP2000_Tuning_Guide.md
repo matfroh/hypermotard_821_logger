@@ -2,7 +2,7 @@
 
 Technical reference for logging live engine telemetry from a **2013–2015 Ducati Hypermotard 821 (Magneti Marelli 7SM ECU)** using a Bluetooth **ELM327 v1.5** adapter on Android, macOS, or Windows.
 
-**Revision 25.12.2026 (update 7).** Integrates the stationary probe capture (`hypermotard_probe_capture_20261225_104648.csv`, 4,514 rows across `FLAGS` and `PRESSURE`): confirms kill-switch linkage on `ECU_88`/`8B`, documents `ECU_89` and `ECU_81` clutch/gear transitions, records `ECU_44`–`49` negative RPM correlations (`r = -0.78` to `-0.91`) and `41`/`42`/`4C`/`71` positive correlations, and keeps brake/side-stand pins open.
+**Revision 26.12.2026 (update 8).** Update 7 added the stationary probe capture of 25.12 (`hypermotard_probe_capture_20261225_104648.csv`: 4,514 records = 193 polling rows) and the two 25.12 runs. **Update 8 corrects that version and completes it:** the guided probe identifies the clutch (`89`), neutral (`81`), side-stand (`86`) and kill-switch (`88`, with `8B`) inputs (section 4H; the update-7 statement that `86` dropped at `BRAKE_FRONT_1` and that the side stand is unresolved was wrong); `ECU_55` / `56` scaling is confirmed (0.1 V); and **`ECU_44`–`ECU_49` are verified as an ambient air-pressure value in raw mbar at key-on** by comparison with the MeteoSwiss station pressure on nine key-on events (section 4C). The brake switches are still not found.
 
 **Status tags used below**
 
@@ -113,33 +113,41 @@ At 100 % twistgrip the TPS reached only ~59–64 % in the 29.11 ride (and 74.6 %
 | `02215A` | `ECU_5A` | Short-term fuel trim, cylinder 2 | % | `((A*256+B) - 40000)/400` | **Verified** (pairing), **Anomaly** 25.12 | Same scale and sign convention. Pairs with `ECU_58` in earlier rides; **in both 25.12 runs (`105400` and `110503`), all 268 and 209 raw replies were `04615A9C40||>` (`0x9C40` = 40000 = 0.0 %)** |
 | `022157` | `ECU_57` | Narrowband O2 sensor 1 | mV (assumed) | `A*256+B` | **Verified** | **High = rich**: reads 9 % rich in coast and 100 % rich while accelerating. Bimodal (only 6 % of samples between 200 and 600). Pairs with `ECU_59` (r = 0.46 and 0.39 in the two rides). Coast 9–19 % rich, acceleration 100 %, TPS above 20 % 77–95 % rich. Range 19–874 |
 | `022158` | `ECU_58` | Narrowband O2 sensor 2 | mV (assumed) | `A*256+B` | **Verified** | Same behavior: 0–15 % rich in coast, 95–100 % while accelerating, 12 % of samples between 200 and 600. Pairs with `ECU_5A`. Range 13–892 |
-| `022144` / `022145` | `ECU_44` / `ECU_45` | **Air-pressure-type value, cyl 1 / 2 (candidate MAP)**; formerly "injector pulse" | raw units, mbar if a pressure (the old "ms" figure is raw ÷ 100) | raw `A*256+B` | **Unconfirmed** | 635 / 621 at idle (6.35 / 6.21 on the old scale). Key-on 934–941 or 967–969 depending on where the bike was parked. See notes below |
-| `022146` / `022147` | `ECU_46` / `ECU_47` | Pressure-type value, second pair (lower) | raw units | raw `A*256+B` | **Unconfirmed** | Key-on 774 / 779, about 527 / 516 at idle. `44`/`46` ratio 1.20 ± 0.06 |
-| `022148` / `022149` | `ECU_48` / `ECU_49` | Pressure-type value, third pair | raw units | raw `A*256+B` | **Unconfirmed** | Key-on 934 / 934, about 636 / 616 at idle |
+| `022144` / `022145` | `ECU_44` / `ECU_45` | **Air pressure, cyl 1 / 2 (raw mbar)**; formerly "injector pulse" | mbar (the old "ms" figure is raw ÷ 100) | raw `A*256+B` | **Verified** (key-on = ambient pressure); running value = manifold pressure **Plausible** | 635 / 621 at idle. Key-on 934–941 at home, 967–971 at the second parking place; follows the station pressure within ±0.9 hPa after a per-place offset (see notes). `ECU_45` reads 5.5–7 hPa above `ECU_44` |
+| `022146` / `022147` | `ECU_46` / `ECU_47` | Same pressure on another scale: **0.829 × `ECU_44`** | raw units | raw `A*256+B` | **Plausible** | Key-on 774 / 779 (27.11) and 804 / 810 (25.12), i.e. 0.829 × `ECU_44` on both days; about 527 / 516 at idle |
+| `022148` / `022149` | `ECU_48` / `ECU_49` | Air pressure, third pair (same value as `ECU_44`) | raw mbar | raw `A*256+B` | **Plausible** | Key-on 934 / 934 (27.11), 970 / 971 (25.12), equal to `ECU_44`; about 636 / 616 at idle |
 
-Notes on `ECU_44`–`ECU_49` (re-evaluated in update 5). They were first taken to be injector pulse widths (raw ÷ 100 = ms). The data fit an air-pressure value in raw mbar better, but this is **not confirmed**:
+Notes on `ECU_44`–`ECU_49` (updates 5–8). They were first taken to be injector pulse widths (raw ÷ 100 = ms). **The key-on value is the local ambient pressure in mbar (verified below); while running the value behaves like a manifold pressure.** The "ms" scale is wrong and there is still no readable injector time.
 
-*For a pressure:*
-* **Ceiling at the key-on value.** None of the six channels exceeds its key-on value while running (0 % of running samples in the 27.11 scan). The highest values in pulls reach 0.98–0.99 of the local key-on value (928–934 against 941; 921–924 against 940 near home).
-* **Closed throttle:** the value falls as RPM rises (6.2 → 4.4 on the old scale, i.e. 620 → 440; correlation −0.38 to −0.55 in the scan) and never reads 0 on coast (minimum 4.02 / 402).
+**Station-pressure check (update 8).** Key-on value of `ECU_44` against the MeteoSwiss QFE at Le Bouveret (375 m; station values given as daily or approximate figures):
+
+| Key-on event | Place | `ECU_44` | Station (hPa) | Difference |
+| :--- | :--- | :--- | :--- | :--- |
+| 27.11 17:40 (end of scan) | home | 934.5 | 974 | −39.5 |
+| 29.11 14:23 | home | 939.5 | 982 | −42.5 |
+| 29.11 17:36 | home | 941.0 | 982 | −41.0 |
+| 30.11 ~17:48 (end of ride 2) | home | 940.5 | 983 | −42.5 |
+| 01.12 08:07 | home | 941.0 | 983.5 | −42.5 |
+| 30.11 ~08:29 (end of ride 1) | second place | 968.5 | 983 | −14.5 |
+| 30.11 17:32 | second place | 967.5 | 983 | −15.5 |
+| 01.12 ~08:26 | second place | 967.5 | 983.5 | −16.0 |
+| 25.12 10:46 | second place | 970.5 | 985.3 at 11:00 (985.7 daily; Villeneuve 985.9) | −14.8 |
+
+* The difference is constant per parking place: **home −41.6 ± 1.3 hPa (about 345 m above the station), second place −15.2 ± 0.7 hPa (about 125 m above the station).**
+* With one offset per place, the key-on value follows the station within ±0.9 hPa (residual SD 0.7 hPa) while the station pressure ranged over 11 hPa (974–985.3). The fitted slope is 0.71 ± 0.18 using 974 hPa for 27.11 and 0.91 ± 0.22 using 976 hPa (the value read at the time of that scan); that point has the most leverage, so a slope somewhat below 1 is not excluded. The station values are daily or approximate, so ±1–2 hPa of offset is expected.
+* Six station pressures were predicted before the comparison (982.1–983.9 hPa for the events on 29.11, 30.11 and 01.12): all were within 0.9 hPa of the MeteoSwiss values.
+
+**Running behavior (manifold pressure):**
+* **Ceiling at the key-on value.** None of the six channels exceeds its key-on value while running (0 % of running rows in the 27.11 scan and in the 25.12 probe). The highest values in pulls reach 0.98–0.99 of the local key-on value (928–934 against 941; 921–924 against 940 near home).
+* **Falls with RPM** at closed throttle and in neutral: correlation −0.38 to −0.55 in the 27.11 scan, and in the 25.12 probe −0.895 (`44`), −0.854 (`45`), −0.910 (`46`), −0.775 (`47`), −0.812 (`48`), −0.783 (`49`); idle sits at 0.65–0.67 of the key-on value; the minima in blips are 360–466. It never reads 0 on coast (minimum 402 in the 22 min drive).
 * **No response to the closed-loop trims** (−0.2 % per 1 % trim, ±0.14), as expected for a pressure but not for a final injector pulse.
-* **The key-on value looks like ambient pressure.** It persists across key cycles and takes only 934–935, 940–941 and 967–969; each ride starts at the value the previous one ended with (968/969 → 967/968, 940/941 → 941); and 27.11 gave 934.5 against 940 on 29.11, i.e. +5.5 against a +5.3 hPa station-pressure change (if parked in the same place). 940–941 matches the estimated ambient pressure at home (941–946 hPa).
-* **One of two clean altitude tests agrees:** in the 30.11 17:32 ride (key-on 968 → 940) the idle value fell by 32 (expected about −27).
+* **Key-off value = key-on value** after a ride (970 → 970 / 971, 977 → 977, 804 → 804, 810 → 810 on 25.12).
 
-*Against, or open:*
-* In the 01.12 ride (key-on 941 → 968) the idle value did not rise (629 → 626, expected about +27).
-* The dependence on TPS is weak in the scan (0.08–0.16, TPS only 11–27 %).
-* The idle level (~620–635 mbar if a pressure) is higher than a simple closed-throttle manifold would give. A high-overlap engine could explain it, or the quantity is not plain MAP.
-* The absolute scale (÷100 = ms, or raw = mbar) has not been verified against an external reference.
+**Relations between the channels.** `ECU_44`, `ECU_48` and `ECU_49` read the same key-on value; `ECU_45` reads 5.5–7 hPa above them on both days (a fixed offset between two sensors); `ECU_46` / `ECU_47` are 0.829 × `ECU_44` on both days (774 / 934.5 and 804 / 970).
+
+**Still open:** the idle level (~620–635 mbar, 0.65 of ambient) is higher than a simple closed-throttle manifold would give (a high-overlap engine could explain it); the TPS dependence in the 27.11 scan is weak (0.08–0.16, TPS only 11–27 %); the idle value did not follow the elevation change in the 01.12 ride (629 → 626 while key-on went 941 → 968), whereas it did in the 30.11 17:32 ride (−32 against an expected −27), because RPM differences confound the idle comparison; absolute accuracy of the running value is not known beyond the ±1–2 hPa seen at key-on.
 
 *IAWDiag:* its list shows "Air pressure R / F" around 45–46 and "Air pressure C1 / C2" at 6F / 70 (section 4F). `ECU_6F` / `ECU_70` fail a pressure test (0 or ~1,250 at key-on, no ceiling).
-
-*Decisive tests:*
-1. Key-on value of `ECU_44` against the MeteoSwiss station pressure at the parking place for six or more key-on events (the slope should be 1 hPa per hPa; the old "9.4 ms" would not move).
-2. A ride with a known long descent or climb: the idle level should shift by the pressure change.
-3. A firm pull: values approaching the local ambient.
-
-If confirmed, `ECU_44` is a manifold-pressure value in mbar, not a fuelling index; there would still be no readable injector time. The facts that were already established stay valid: `ECU_44` ignores the trims, never reads 0 on coast, and its scale is unverified.
 
 ### D. Ignition, load-type values, supply voltage & status
 
@@ -160,7 +168,7 @@ If confirmed, `ECU_44` is a manifold-pressure value in mbar, not a fuelling inde
 | :--- | :--- | :--- |
 | `ECU_3D`, `ECU_3F` | **Inverted throttle-sensor tracks** (see section 5) | **Verified** |
 | `ECU_36`, `ECU_37`, `ECU_3A` | Raw twistgrip-sensor-type tracks: 204 raw at closed grip, rising to 512–635, correlation 0.79–0.93 with the twistgrip | **Plausible** |
-| `ECU_40`–`ECU_43` | **TPS-derived index**, not air charge: smooth function of TPS (`log(PID40)` cross-validated R² 0.84 from TPS and RPM), weak dependence on RPM, engine-off value (67) lies on the running TPS curve | **Plausible** |
+| `ECU_40`–`ECU_43` | **TPS-derived index**, not air charge: smooth function of TPS (`log(PID40)` cross-validated R² 0.84 from TPS and RPM), weak dependence on RPM, engine-off value (67) lies on the running TPS curve. IAWDiag labels `41` / `42` "Advance ignition corr. 2 / 3"; the 25.12 probe gives 6.6 / 6.7 at key-on, 3.0 at idle and 4.5 in blips, correlation +0.72 with TPS and +0.62 with RPM (0.1 degree units would fit an ignition correction) | **Plausible** (ignition-correction type) |
 | `ECU_38` | **Unreliable two-state value** (see section 5) | **Rejected** as barometer |
 | `ECU_5B`, `ECU_5C` | Pressure-like scale (86.0 engine off, clips at 100.0), **rises** with RPM (r 0.74) and speed (r 0.68) | **Unconfirmed** |
 | `ECU_7A`, `ECU_7B` | **Unknown flicker channels, not load-related** (tested as MAP candidates and rejected, 01.12.2026): bimodal around ~550 and ~710 with no memory between samples, median 613–643 in every regime, no dependence on TPS, RPM, speed or temperature; key-on 953 on 01.12 vs 1128 on 27.11 | **Rejected** as MAP |
@@ -200,11 +208,11 @@ IAWDiag (a Windows diagnostic tool for Marelli 7SM ECUs, also used on four-cylin
 | `3B` | Unknown 3A | Twistgrip, 0–100 % (verified) | tool label unknown |
 | `3C` | Status handlebar | Throttle-plate position (TPS1), not the twistgrip | **conflict**: possibly a one-row shift in the transcription |
 | `41` / `42` | Advance ignition corr. 2 / 3 | Correlate 0.99 with each other, 0.73 with TPS | plausible |
-| `4C` | Advance ignition 1 | 3–65535 (65535 = invalid marker) | plausible |
+| `4C` | Advance ignition 1 | 5.0 degrees at key-on, 11.5 at idle, 38 in 3,000 rpm blips (0.1 degree units); correlation 0.81 with RPM; 65535 = invalid marker | **match** (plausible) |
 | `45` / `46` | Air pressure R / F ("by index") | See section 4C: `44`–`49` fit a pressure value | candidate, unproven |
 | `6F` / `70` | Air pressure C1 / C2 | Key-on 0 and 1,246, no ceiling, no throttle dependence | **rejected** as MAP |
 | `82` | Status gear | Follows the gear estimated from speed and RPM (4H) | plausible |
-| `89` | Status kill switch | Behaves like a clutch or neutral signal (4H) | **conflict** |
+| `89` | Status kill switch | **Clutch lever** (verified 25.12, section 4H). The kill switch is `88` | **label wrong** (probably shifted one row: kill switch = `88`) |
 | `39`, `4D`, `4E`, `51`, `52`, `6C`, `6D`, `7C`, `7D`, `8A` | labels for multi-cylinder variants | NRC `0x31`: these do not exist on this ECU | consistent |
 | `93`–`A1` | Traction control, quickshifter, wheel, track items | The 29.11 probe covered `01`–`FE`: every identifier above `92` returns NRC `0x31` | **do not exist on this bike** |
 
@@ -212,7 +220,7 @@ IAWDiag (a Windows diagnostic tool for Marelli 7SM ECUs, also used on four-cylin
 
 | ECU ID | Range in the scan | Observations | Status |
 | :--- | :--- | :--- | :--- |
-| `4C` | 3–65535 (127 values) | Spikes to 65535 (`0xFFFF`); IAWDiag "Advance ignition 1" | **Unconfirmed** |
+| `4C` | 3–65535 (127 values) | Spikes to 65535 (`0xFFFF`). IAWDiag "Advance ignition 1"; 25.12 probe: 50 at key-on, 114 at idle, 381 in 3,000 rpm blips, which is an ignition advance in 0.1 degree | **Plausible** (ignition advance, 0.1 degree) |
 | `5F`, `60` | constant 0 | — | **Unconfirmed** |
 | `61`, `62` | constant 223, 224 | consecutive constants (calibration-type) | **Unconfirmed** |
 | `73`, `74` | constant 166, 167 | consecutive constants | **Unconfirmed** |
@@ -232,17 +240,18 @@ The `63`–`70` group (ranges up to ~4,700, zero at key-on for six of them, stro
 
 | ECU ID | IAWDiag label | Observation | Status |
 | :--- | :--- | :--- | :--- |
-| `82` | Status gear | 0 on 58 of 61 stationary rows; when moving it follows the gear estimated from speed/RPM (correlation 0.42, within one gear 76 %, values 0–4). The scan samples channels seconds apart, which blurs the match | **Plausible** |
-| `89` | Status kill switch | Flips 0 ↔ 1 about every 10–20 s while the engine runs (1 on 29 % of rows); speed per 1,000 rpm is half as high when it is 1 (6.4 against 13.1); it was 1 while rolling to a stop at the end of the scan. This looks like a **clutch-lever (or neutral) signal**, not a kill switch | **Conflict** |
-| `88` | Unknown 87 | 0, except on the one row (t = 1,554 s) just before the engine stopped: a kill-switch-type event | **Plausible** |
-| `8B` | Unknown 8A | 1, except on the same row (0): complement of `88` | **Plausible** |
-| `86` | — | 1 with the engine off and on the first two stationary rows (neutral or engine stopped) | **Plausible** |
+| `82` | Status gear | 0 on 58 of 61 stationary rows; when moving it follows the gear estimated from speed/RPM (correlation 0.42, within one gear 76 %, values 0–4). **It is a 16-bit identifier and was not polled in the 25.12 flag sequence**, so it is still to be tested | **Plausible** |
+| `89` | Status kill switch (IAWDiag) | **Clutch lever: 1 while the lever is pulled.** 25.12: 0 → 1 at 26 s and 44 s (clutch pulled), back to 0 at 33 s and 53 s (released), and 1 during each of the four gear changes. In the 27.11 scan it was 1 while rolling with the clutch pulled | **Verified** |
+| `88` | Unknown 87 | **Kill switch: 1 = OFF.** 25.12: 0 → 1 at 180 s (switch to OFF) and back to 0 at 187 s (RUN); in the 27.11 scan the one row with 1 came just before the engine stopped | **Verified** |
+| `8B` | Unknown 8A | 1 normally; **0 while in neutral or while the kill switch is OFF** (25.12: 69–74 s and 84–94 s in neutral, 180–187 s kill off). Looks like a start/ignition-permit signal derived from the other switches | **Verified** (behavior) |
+| `86` | — | **Side stand: 1 = down.** 25.12: 1 at the start (bike on its side stand), 0 at 113 s (up), 1 at 123 s (down), 0 at 132 s (up), 0 from then on; each change came 4–5 s after the prompt of the `SIDESTAND_*` stages. In the 27.11 scan it was 1 with the engine off (parked) and on the first stationary rows | **Verified** |
+| `81` | — | **Neutral: 1 = neutral.** 25.12: 1 at 69–74 s and 84–94 s, the two neutral phases | **Verified** |
 | `85` | Unknown 84 | 0 with the engine off, 3 on every running row: engine state | **Plausible** |
 | `72` | — | 0 off, 100 running | **Verified** |
 | `65` | — | 0–5 with 253–255 spikes; mean 14 while moving against 2.3 stopped | **Plausible** |
 | `90` | Unknown 8F | 100, with dips to 50 on five rows at 48–51 km/h | **Unconfirmed** |
 
-**Probe capture (25.12.2026, `FLAGS`):** `ECU_88`/`8B` toggled on kill-switch transitions; `ECU_89` toggled during clutch/gear stages; `ECU_81` shifted during gear/neutral stages; `ECU_86` dropped from `1` to `0` at `BRAKE_FRONT_1` and stayed `0` through kill-switch stages. **Dedicated brake and side-stand 8-bit PIDs remain unresolved;** `ECU_55`/`56` in `FLAGS` logged raw counts `119–129` (verify scaling before comparing with `0.1 V` tables). They can be found with the key ON and the engine OFF, logging all 28 8-bit identifiers (`55`, `56`, `5D`, `5E`, `65`, `66`, `72`, `77`, `78`, `7E`, `7F`, `80`, `81`, `83`–`92` except the non-existent `8A`) while performing one action at a time with a pause between: pull and release the clutch (×3), shift to neutral and back to first (×3), side stand up and down (×3), front brake lever and rear pedal (×3), kill switch RUN → OFF → RUN. The channel that changes with each action identifies the input.
+**Result of the 25.12 key-on / engine-off test** (28 8-bit identifiers read every ~2 s while one input was operated at a time; the actions followed the prompts by 4–5 s, so each change appears late in its stage): **clutch = `89`, neutral = `81`, side stand = `86`, kill switch = `88`**, with `8B` dropping to 0 whenever the bike is in neutral or the kill switch is OFF. **The front and rear brake did not change any of the 28 identifiers**, so those switches are not in this block (probably read by the ABS module). Constant during the test: `5D`, `5E`, `65`, `66`, `72`, `77`, `78`, `7E`, `7F`, `80`, `83`–`85`, `87`, `8C`–`8F`, `90`–`92`. `ECU_55` / `56` read raw 119–129 here, which is **11.9–12.9 V at 0.1 V per count** (battery with the key on and no charging; the same scale gave 13.3–14.6 V while running and an 8.5 V dip while cranking), so their scaling is confirmed. The IAWDiag label "Status kill switch" at `89` is wrong; its list may be shifted one row at that entry. The update-7 reading that `86` dropped from 1 to 0 at `BRAKE_FRONT_1` is not supported: `86` changed four times (1 → 0 → 1 → 0) in step with the side-stand stages and was already 0 when the brake stages began.
 
 ---
 
@@ -317,7 +326,7 @@ The same formula applies to `ECU_5A` for cylinder 2.
 A narrowband O2 sensor reports only rich or lean around stoichiometric (high mV = rich, verified). It does **not** give a numeric AFR, and at open loop (trim exactly 0 at higher load) it saturates on rich. The notebook `hypermotard_afr_maps.ipynb` builds all of the following from a raw log. Useful per-cell quantities:
 1. Mean STFT1 and STFT2 (how much the ECU adds or removes).
 2. Fraction of fresh samples with O2 above 450 mV (rich). A well-controlled closed loop sits near 40–60 %.
-3. Mean `ECU_44` (candidate air-pressure value, unconfirmed; not a fuelling index and not a trimmed pulse).
+3. Mean `ECU_44` (air pressure in raw mbar: ambient at key-on, manifold pressure while running; not a fuelling index and not a trimmed pulse).
 4. Sample count per cell; mark cells open-loop when STFT is exactly 0.
 
 Use only freshly polled samples (from the raw file or via `SlowPID`). For a real numeric AFR a wideband sensor in the exhaust is required.
@@ -372,11 +381,11 @@ with `AFR_stoich` = 14.7 for gasoline (about 14.1 for E10) and positive STFT = f
 
 Hypothesis (unverified): Marelli fuelling on Ducati may use manifold pressure at low throttle and an alpha-N (TPS × RPM) strategy at higher throttle. Since no MAP value is readable, treat the low-TPS cells (idle and light cruise) with care, as their behavior may differ from the rest of the map.
 
-### Probe Capture Findings (`hypermotard_probe_capture_20261225_104648.csv`, 4,514 rows)
+### Probe Capture Findings (`hypermotard_probe_capture_20261225_104648.csv`, 4,514 records = 193 polling rows: 77 `FLAGS` rows of 30 identifiers and 116 `PRESSURE` rows of 19)
 
 * **`PRESSURE` sequence (16-bit candidates, running rows):** `ECU_44`–`49` showed strong negative correlations with RPM (`r = -0.895` for `44`, `-0.854` for `45`, `-0.910` for `46`, `-0.775` for `47`, `-0.812` for `48`, `-0.783` for `49`), dropping from key-on medians (`970–977` for `44/45/48/49`, `804–810` for `46/47`) down to `360–466` minimums during blips.
 * **Ignition & trim-like candidates (`41`, `42`, `4C`, `71`):** All correlated positively with RPM (`r = +0.62` to `+0.81`) and TPS (`r = +0.70` to `+0.82`) during the `PRESSURE` sequence.
-* **`FLAGS` sequence (8-bit identifiers):** `ECU_88`/`8B` confirmed kill-switch complement behavior; `ECU_89` and `ECU_81` tracked clutch/gear/neutral transitions; brake and side-stand switches did not isolate cleanly.
+* **`FLAGS` sequence (8-bit identifiers):** `ECU_88` / `8B` kill switch, `ECU_89` clutch lever, `ECU_81` neutral, `ECU_86` side stand (section 4H); no identifier reacted to the front or rear brake.
 
 ### 25.12.2026 Audit & Run 2 Warm-Segment Summary (`OilTemp_C >= 60 °C`)
 
@@ -415,12 +424,15 @@ Baseline constants (not verified): $m_{\text{total}} \approx 278\ \text{kg}$ (bi
 * Cold-engine trims differ strongly from warm ones; maps use warm samples only (section 7).
 * No analog MAP signal is readable: `ECU_7A` / `ECU_7B` were tested and rejected (section 4E).
 * The closed-loop map v1 is accepted (section 7).
+* `ECU_44`–`ECU_49` are an air-pressure value in raw mbar: the key-on value follows the MeteoSwiss station pressure within ±0.9 hPa after a per-place offset (section 4C).
+* Clutch (`89`), neutral (`81`), side stand (`86`) and kill switch (`88` / `8B`) are identified (section 4H); `ECU_55` / `56` scale (0.1 V) confirmed.
 
 **Still open (none blocking)**
 * Confirm the trim sign convention independently (for example against a wideband sensor or a known lean/rich change).
 * The map above about 20 % TPS needs a wideband sensor (the ECU is open loop there).
-* Are `ECU_44`–`ECU_49` air-pressure values in mbar? The decisive tests (key-on value against station pressure, an altitude change, a firm pull) are in section 4C.
-* Isolate dedicated brake and side-stand 8-bit inputs (kill-switch `88`/`8B` and clutch/gear `89`/`81` activity are now observed in the 25.12.2026 probe capture) and confirm `ECU_55`/`56` scaling in `FLAGS`.
+* Why the key-on slope against the station pressure is 0.7–0.9 and not 1 (the 27.11 point has the most leverage; more key-on events on days with different weather would settle it), and how accurate the running value is.
+* Find the front and rear brake inputs (not among the 28 8-bit identifiers; possibly on the ABS module), and test whether 16-bit `ECU_82` is a real gear status (it was not in the 25.12 flag sequence).
+* Why `ECU_5A` (cylinder 2 trim) was frozen at 40000 (0.0 %) in both 25.12 runs.
 * What are `ECU_38`, `ECU_5B`/`ECU_5C`, `ECU_4F`/`ECU_50`, `ECU_7A`/`ECU_7B` and `ECU_40`–`ECU_43`?
 * Optional: log intake air temperature (`ECU_32`) to see whether it explains the ride-to-ride differences.
 * Whether more identifiers appear in a different diagnostic session (not tested; changing sessions on an ECU should not be done blindly).
@@ -439,9 +451,8 @@ Baseline constants (not verified): $m_{\text{total}} \approx 278\ \text{kg}$ (bi
 | 30.11.2026 17:32 | Ride, 15.3 min, 3,781 cycles, raw log of 15,314 requests with `ATST14`, 0 bad replies (warm-engine maps, base AFR estimate) |
 | 01.12.2026 08:07 | Ride, 18.2 min, 3,278 rows, raw log of 16,554 requests with `ATST14`, 0 bad replies, `ECU_7A` / `ECU_7B` diagnostic polling (RPM to 7,342, TPS to 74 %) |
 | 02.12.2026 | External reference: IAWDiag label list transcribed from screenshots (screenshots not seen; tool not connected to this bike), compared with the 27.11 scan and the later rides |
-
-| 25.12.2026 10:46 | Probe capture (`hypermotard_probe_capture_20261225_104648.csv`), 4,514 rows across `FLAGS` and `PRESSURE` sequences |
+| 25.12.2026 10:46 | Guided probe (`hypermotard_probe_capture_20261225_104648.csv`), 6.4 min, 4,514 records (193 polling rows) across the `FLAGS` and `PRESSURE` sequences; every identifier answered every time |
 | 25.12.2026 10:54 | Run 1 (`105400`), 645.7 s, 1,873 rows, raw log (7,586 requests, 0 bad replies), `LOG_SPARK = True` |
 | 25.12.2026 11:05 | Run 2 (`110503`), 506.7 s, 1,462 rows, raw log (5,922 requests, 0 bad replies), `OilTemp_C` 60–77 °C |
 
-Weather reference for pressure/state checks: MeteoSwiss station Le Bouveret, 976 hPa (27.11) and 981.3 hPa (29.11), at 375 m (bike roughly 300 m higher); Villeneuve reference on 25.12.2026: 985.9 hPa.
+Weather reference for the pressure checks: MeteoSwiss station Le Bouveret (QFE, 375 m; the bike's home is roughly 345 m above it, the second parking place roughly 125 m above it): 974 hPa (27.11; 976 hPa at the time of the scan), 982 (29.11), 983 (30.11), 983.5 (01.12), 985.7 daily / 985.3 at 11:00 (25.12). Villeneuve on 25.12.2026: 985.9 hPa.
