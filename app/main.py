@@ -324,6 +324,95 @@ def get_distance_meters(p1, p2):
     return r_earth * 2.0 * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
 
 
+def parse_osm_maxspeed_kmh(value):
+    """Return a numeric OSM maxspeed converted to km/h, or None if it is non-numeric."""
+    if value is None:
+        return None
+    match = re.fullmatch(
+        r"\s*(\d+(?:[.,]\d+)?)\s*(km/?h|kmh|kph|mph|mi/h|knots?|kt)?\s*",
+        str(value),
+        re.IGNORECASE,
+    )
+    if not match:
+        return None
+    speed = float(match.group(1).replace(",", "."))
+    unit = (match.group(2) or "km/h").lower()
+    if unit in ("mph", "mi/h"):
+        speed *= 1.609344
+    elif unit in ("knot", "knots", "kt"):
+        speed *= 1.852
+    if not math.isfinite(speed) or speed <= 0:
+        return None
+    return int(round(speed))
+
+
+def nearest_osm_speed_limit(center_lonlat, ways, max_distance_m=40.0):
+    """Find the nearest nearby road way with a numeric maxspeed tag."""
+    lon, lat = center_lonlat
+    meters_per_lon = 111320.0 * math.cos(math.radians(lat))
+    best = None
+    best_distance = max_distance_m
+
+    for way in ways or []:
+        if way.get("type") != "way":
+            continue
+        tags = way.get("tags") or {}
+        raw_limit = tags.get("maxspeed")
+        speed_kmh = parse_osm_maxspeed_kmh(raw_limit)
+        geometry = way.get("geometry") or []
+        if speed_kmh is None or not geometry:
+            continue
+
+        points = []
+        for node in geometry:
+            try:
+                points.append(
+                    (
+                        (float(node["lon"]) - lon) * meters_per_lon,
+                        (float(node["lat"]) - lat) * 111320.0,
+                    )
+                )
+            except (KeyError, TypeError, ValueError):
+                continue
+        if not points:
+            continue
+
+        if len(points) == 1:
+            distance = math.hypot(*points[0])
+        else:
+            distance = float("inf")
+            for start, end in zip(points, points[1:]):
+                dx = end[0] - start[0]
+                dy = end[1] - start[1]
+                segment_length_sq = dx * dx + dy * dy
+                if segment_length_sq == 0:
+                    fraction = 0.0
+                else:
+                    fraction = max(
+                        0.0,
+                        min(1.0, -(start[0] * dx + start[1] * dy) / segment_length_sq),
+                    )
+                distance = min(
+                    distance,
+                    math.hypot(start[0] + fraction * dx, start[1] + fraction * dy),
+                )
+
+        if distance < best_distance:
+            best_distance = distance
+            best = {
+                "kmh": speed_kmh,
+                "raw": str(raw_limit),
+                "road": str(
+                    tags.get("name")
+                    or tags.get("ref")
+                    or tags.get("highway")
+                    or "Road"
+                ),
+                "distance_m": distance,
+            }
+    return best
+
+
 def get_bearing(p1, p2):
     """Clockwise bearing in radians from North (0 = North, pi/2 = East)."""
     lat1 = math.radians(p1[1])
@@ -4240,6 +4329,19 @@ class DashboardRoot(FloatLayout):
         Clock.schedule_once(self._layout_navigation_hud, 0)
         Clock.schedule_once(self._layout_bottom_row, 0)
 
+        self.speed_limit_sign = SpeedLimitSignWidget(
+            size_hint=(None, None),
+            pos_hint={"center_x": 0.40, "top": 0.96},
+            opacity=0,
+        )
+        self.add_widget(self.speed_limit_sign)
+        self.bind(size=self._layout_speed_limit_sign)
+        self._layout_speed_limit_sign()
+
+    def _layout_speed_limit_sign(self, *_args):
+        diameter = min(self.width, self.height) * 0.20
+        self.speed_limit_sign.size = (diameter, diameter * 1.18)
+
     def _layout_bottom_row(self, *_args):
         self.status_label.x = self.menu_btn.right + 14
 
@@ -4505,6 +4607,74 @@ class DashboardRoot(FloatLayout):
             self.on_select_destination(dest_lonlat, str(short_name))
 
 
+class SpeedLimitSignWidget(Widget):
+    """European-style speed-limit sign with a short OSM source/detail line."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._limit_label = Label(
+            text="—",
+            font_size=108,
+            bold=True,
+            color=(0.05, 0.05, 0.05, 1),
+            halign="center",
+            valign="middle",
+        )
+        self._limit_label.bind(size=self._sync_text_size)
+        self.add_widget(self._limit_label)
+        self._details_label = Label(
+            text="OSM · waiting for GPS",
+            font_size=14,
+            color=(0.82, 0.86, 0.92, 1),
+            halign="center",
+            valign="middle",
+            shorten=True,
+            shorten_from="right",
+        )
+        self._details_label.bind(size=self._sync_text_size)
+        self.add_widget(self._details_label)
+
+        with self.canvas:
+            Color(0.82, 0.03, 0.08, 1)
+            self._outer_circle = Ellipse()
+            Color(1, 1, 1, 1)
+            self._inner_circle = Ellipse()
+        self.bind(pos=self._redraw, size=self._redraw)
+        self._redraw()
+
+    @staticmethod
+    def _sync_text_size(instance, value):
+        instance.text_size = value
+
+    def _redraw(self, *_args):
+        details_height = max(16.0, self.height * 0.15)
+        diameter = min(self.width, self.height - details_height)
+        x = self.center_x - diameter / 2.0
+        y = self.y + details_height
+        self._outer_circle.pos = (x, y)
+        self._outer_circle.size = (diameter, diameter)
+        inset = diameter * 0.09
+        self._inner_circle.pos = (x + inset, y + inset)
+        self._inner_circle.size = (diameter - 2 * inset, diameter - 2 * inset)
+        self._limit_label.size = (diameter * 0.78, diameter * 0.48)
+        self._limit_label.center = (self.center_x, y + diameter / 2.0)
+        self._limit_label.font_size = diameter * 0.36
+        self._details_label.pos = (self.x, self.y)
+        self._details_label.size = (self.width, details_height)
+        self._details_label.font_size = max(8, diameter * 0.10)
+
+    def set_speed_limit(self, speed_limit):
+        if speed_limit is None:
+            self.opacity = 0
+            return
+        self._limit_label.text = str(speed_limit["kmh"])
+        self._details_label.text = (
+            f"OSM · {speed_limit['road']} · {speed_limit['raw']} · "
+            f"{format_distance(speed_limit['distance_m'])}"
+        )
+        self.opacity = 1
+
+
 class DucatiFastLoggerApp(App):
     def build(self):
         self.logging_enabled = True
@@ -4728,6 +4898,8 @@ class DucatiFastLoggerApp(App):
             except Exception:
                 continue
 
+        speed_limit = nearest_osm_speed_limit([lon, lat], ways)
+
         with self._overpass_lock:
             self._fetching_overpass = False
             if succeeded:
@@ -4736,7 +4908,10 @@ class DucatiFastLoggerApp(App):
                 self._last_overpass_center = None
 
         Clock.schedule_once(
-            lambda _dt: self.root_ui.nav_widget.set_streets_data(ways, status)
+            lambda _dt: (
+                self.root_ui.nav_widget.set_streets_data(ways, status),
+                self.root_ui.speed_limit_sign.set_speed_limit(speed_limit),
+            )
         )
 
     def trigger_osrm_fetch(self, start_lonlat, force=False):
