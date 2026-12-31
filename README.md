@@ -55,6 +55,15 @@ A lightweight telemetry logger, turn-by-turn dashboard, and analysis suite for t
 - **"Turn on Location in Android settings"**: switch the phone's Location toggle on.
 - **No OBD data**: confirm the adapter is paired, selected in the app menu, and powered (ignition on).
 
+### Planned features
+- imperial/metric switch button
+- speed limits from OpenStreetMap
+- virtual fuel gauge and estimate range (requires further PID validation)
+- generic BLE Tire pressure management system (TPMS)
+- cool app icon
+- always on screen and moving content by a few pixels to avoid screen burn
+  
+
 ---
 
 ## Web Interface & Logged Data
